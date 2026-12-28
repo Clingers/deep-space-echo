@@ -4,6 +4,11 @@
 
 项目已从单文件 HTML 重构为 **Vite + 原生 ES 模块** 的多文件前端工程，带有单元测试、Playwright 端到端测试、ESLint 与 Prettier 校验。
 
+- **在线试玩（GitHub Pages）**：<https://clingers.github.io/deep-space-echo/>
+- **源码仓库**：<https://github.com/Clingers/deep-space-echo>
+
+推送到 `main` 后，GitHub Actions 会自动运行 CI（lint / 格式 / 单测 / 构建 / E2E）并把 `dist/` 部署到 GitHub Pages；也可以在 Actions 页手动触发 `Deploy to GitHub Pages`。
+
 ---
 
 ## 快速开始

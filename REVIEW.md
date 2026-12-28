@@ -72,6 +72,8 @@
 
 > 仓库已托管在 GitHub：<https://github.com/Clingers/deep-space-echo>（`main` 分支，`origin` 已配置，提交身份 `clingers <1632701648@qq.com>`）。`.gitattributes` 统一 LF 换行，避免 Windows 检出时 CRLF 影响 `format:check`。
 
+**部署**：GitHub Pages（Pages 源为 GitHub Actions），线上地址 <https://clingers.github.io/deep-space-echo/>。工作流 `.github/workflows/deploy.yml` 在每次推送到 `main` 后执行 `npm ci && npm run build`，上传 `dist/` 并部署；`vite.config.js` 使用相对 `base: './'`，因此 `/deep-space-echo/` 子路径下资源与 favicon 均正常。线上冒烟（真实教学流程：菜单 → 扫描 → 破译 → 发报 → 档案卡）结果：HTTP 200，控制台与网络请求零错误，`window.__game` 为 `undefined`。
+
 ## 5. 已知限制
 
 - **CI 的运行环境**：GitHub Actions 上 `ubuntu-latest` 预装 Chrome stable，E2E 直接使用 `channel: 'chrome'`；本地 Windows 需自备 Chrome。
