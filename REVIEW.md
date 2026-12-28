@@ -68,12 +68,13 @@
 | 端到端测试   | `npm run test:e2e`            | 7 个文件，24 条全部通过（约 2.3 分钟，Chrome stable，1440×900 基准）                                 |
 | 生产构建冒烟 | `vite preview` + 临时脚本     | 真实菜单 → 教学扫描 → 破译 → 发报 → 档案卡 → 图鉴流程：`problems: []`，`window.__game === undefined` |
 | 视觉对照     | 截图 `game-smoke/final/*.png` | 启动卡、破译、发报、档案卡、图鉴、终章后界面与原版基线风格一致，无错位                               |
+| GitHub CI    | GitHub Actions `CI` 工作流    | 通过（Ubuntu + Node 24 + 预装 Chrome）：lint、format:check、53 条单测、build、24 条 E2E 全部通过     |
 
-> 备注：当前工作目录没有 git 仓库（环境未安装 git），因此改动没有提交历史。建议在 `game/` 下执行 `git init && git add -A && git commit`，首条提交即可作为对照基线。
+> 仓库已托管在 GitHub：<https://github.com/Clingers/deep-space-echo>（`main` 分支，`origin` 已配置，提交身份 `clingers <1632701648@qq.com>`）。`.gitattributes` 统一 LF 换行，避免 Windows 检出时 CRLF 影响 `format:check`。
 
 ## 5. 已知限制
 
-- **无法提交 / 跑 CI**：环境缺少 git 二进制。已提供 `game/.github/workflows/ci.yml`（lint → format:check → unit → build → e2e），推送到 GitHub 后即可生效。
+- **CI 的运行环境**：GitHub Actions 上 `ubuntu-latest` 预装 Chrome stable，E2E 直接使用 `channel: 'chrome'`；本地 Windows 需自备 Chrome。
 - **音频只做了无报错与流程验证**：自动化环境不实际听取 WebAudio 输出；音高、节奏手感需人工确认。
 - **只在 Chrome 验证**：Playwright 配置固定 `channel: 'chrome'`；未跑 Firefox / WebKit。
 - **无存档**：刷新页面即从头开始（与原版一致），尚无 `localStorage` 进度保存。
