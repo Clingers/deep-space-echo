@@ -285,6 +285,7 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
     await page.click('#gateList button[data-gid="belt"]');
     await expect(page.locator('#gateModal')).toBeHidden();
     await expect(page.locator('#toast .inner')).toHaveText('⇶ 跃迁完成：抵达 BELT-GATE');
+    await expect.poll(() => page.evaluate(() => window.__game.state.activeGate?.id ?? null)).toBe('belt');
 
     const after = await page.evaluate(() => {
       const s = window.__game.state;

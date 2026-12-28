@@ -127,6 +127,9 @@ export function executeWarp(targetGate) {
   state.ship.vy = 0;
   state.waypoint = null;
   state.discoveredGates.add(targetGate.id);
+  // 立即把当前停靠锚点切到目标门，避免在下一帧 updateMovement 之前连按 G 仍按旧锚点列出列表。
+  state.activeGate = targetGate;
+  $('btnWarpGate').classList.remove('hidden');
   revealFogAt('solar', pos.x, pos.y, 440);
   addExposure(state, WARP_GATE_EXPOSURE);
   AudioSys.sonar();
