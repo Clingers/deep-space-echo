@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="description"
+      content="深空回声：不要回答 —— 用莫尔斯电码破译星际信号、在黑暗森林中潜行的太空探索游戏。"
+    />
+    <meta name="theme-color" content="#04070f" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>深空回声：不要回答 · 多星系跃迁解锁版</title>
+  </head>
+  <body>
+    <canvas id="gameCanvas" aria-label="游戏主画面"></canvas>
+    <div id="vignette" class="crt-vignette" aria-hidden="true"></div>
+
+    <!-- 标题启动遮罩 -->
+    <div id="startOverlay" role="dialog" aria-modal="true" aria-labelledby="startTitle">
+      <div class="start-card">
+        <div class="start-badge mono">THE SILENT ECHO · 多星系跃迁解锁版</div>
+        <h1 id="startTitle" class="start-title">深空回声：不要回答</h1>
+        <div class="terminal-box mono">
+          [系统日志 · 2089] 监听船 ECHO-04 已在柯伊伯带边缘苏醒。 • 完整太阳系 10 大天体 + 6 个河外已知星系 +
+          4 座星际穿梭门； • 严格星系解锁：在太阳系破译 M31 / M51 后方可跃迁进入新篇章； •
+          黑暗森林法则：静默降温，盲听破译可清零暴露并获黄金印章。
+        </div>
+        <button id="btnStart" type="button" class="btn btn-cyan start-btn">启动观测站 · 进入未知星域</button>
+      </div>
+    </div>
+
+    <!-- 左上角 HUD -->
+    <div id="hudLeft" class="panel">
+      <div class="hud-tags">
+        <span id="hudMode" class="tag mono">指引阶段</span>
+        <span id="hudProgress" class="tag tag-muted mono">已揭晓 0/10</span>
+        <span id="hudProbe" class="tag tag-amber mono">模块 0/4</span>
+        <span id="hudGalaxy" class="tag tag-violet mono">星系 0/6</span>
+        <span id="hudHunterState" class="tag tag-muted mono hidden">猎手潜伏</span>
+      </div>
+      <div id="hudTargetName" class="hud-target">未知信标 · 引导中</div>
+      <div id="hudTip" class="hud-tip">靠近前方的信标 · 发射声纳扫描</div>
+      <div class="exp-wrap">
+        <div class="exp-head mono">
+          <span class="exp-label">信号暴露值 <span id="expStatusText" class="exp-status">(安全)</span></span>
+          <span id="expVal" class="exp-val">0%</span>
+        </div>
+        <div class="exp-bar">
+          <div id="expFill" class="exp-fill"></div>
+          <div class="exp-threshold" title="35% 猎手侦测阈值"></div>
+        </div>
+        <div id="warpCapWrap" class="warp-cap-wrap mono hidden">
+          <span>曲率电容</span>
+          <div class="warp-cap-bar"><div id="warpCapFill" class="warp-cap-fill"></div></div>
+          <span id="warpCapVal">100%</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 顶部环境与猎手警告 -->
+    <div id="topWarnStack" aria-live="polite">
+      <div id="hunterWarn" class="panel warn-pill warn-red mono hidden">⚠ 位置暴露！暗影猎手正在高速逼近</div>
+      <div id="coverWarn" class="panel warn-pill warn-cover mono hidden">✦ 掩护中 · 屏蔽猎手扫描</div>
+      <div id="stormWarn" class="panel warn-pill warn-red mono hidden">
+        ⚠ 强辐射磁暴干扰区 · 信号信噪比下降
+      </div>
+    </div>
+
+    <!-- 右上全星域战争迷雾星图 -->
+    <div id="minimapWrap">
+      <div id="minimapBox" class="panel">
+        <canvas id="minimapCanvas" width="164" height="164" aria-label="星图小地图"></canvas>
+        <div class="mono hint-inline minimap-hint">左键航点 · 右键标记 · 声纳驱雾</div>
+      </div>
+      <div class="minimap-actions">
+        <button id="btnMute" type="button" class="btn mono btn-mute">音效: 开</button>
+      </div>
+    </div>
+
+    <!-- 左手虚拟触控摇杆 -->
+    <div id="joystickWrap" aria-label="虚拟摇杆">
+      <div id="joystickKnob"></div>
+    </div>
+
+    <!-- 底部栏 -->
+    <div id="bottomBar">
+      <div id="bottomLeftStack">
+        <div id="moduleStrip" class="panel mono">
+          <span class="module-label">飞船模块：</span>
+          <span id="modAntenna" class="mod-pill">监听天线</span>
+          <span id="modFilter" class="mod-pill">滤波+诱饵</span>
+          <span id="modChip" class="mod-pill">解码芯片</span>
+          <span id="modWarp" class="mod-pill">曲率加速</span>
+        </div>
+        <div id="navIndicator" class="panel mono">
+          <div id="navArrow" class="arrow-badge">➤</div>
+          <div>
+            <div id="navDist" class="nav-dist">-- AU</div>
+            <div class="hint-inline nav-hint">指引导航开启中</div>
+          </div>
+        </div>
+      </div>
+      <div id="actionBtns">
+        <button id="btnWarpGate" type="button" class="btn btn-cyan action-btn action-btn-warp hidden">
+          ⇶ 跃迁<span class="kb-hint"> (G)</span>
+        </button>
+        <button id="btnSwitchUniverse" type="button" class="btn action-btn action-btn-switch hidden">
+          ✦ 返回太阳系
+        </button>
+        <button id="btnSilent" type="button" class="btn action-btn">
+          ☾ 静默<span class="kb-hint"> (Q)</span>
+        </button>
+        <button id="btnDecoy" type="button" class="btn btn-amber action-btn hidden">
+          ◈ 诱饵<span class="kb-hint"> (E)</span>
+        </button>
+        <button id="btnSonar" type="button" class="btn btn-cyan action-btn action-btn-sonar">
+          ◎ 声纳<span class="kb-hint"> (空格)</span>
+        </button>
+        <button id="btnDrawer" type="button" class="btn action-btn">日志</button>
+      </div>
+    </div>
+
+    <div id="errorStatus" class="mono" role="alert"></div>
+    <div id="toast" role="status" aria-live="polite"><div class="inner mono"></div></div>
+
+    <!-- 莫斯通信面板 -->
+    <aside id="commPanel" class="panel hidden" aria-label="莫尔斯通信面板">
+      <div class="comm-head">
+        <div class="comm-head-info">
+          <div id="commLed" class="led"></div>
+          <div class="comm-head-text">
+            <strong id="commTitle" class="comm-title">天体</strong>
+            <span id="commMeta" class="comm-meta mono">载波 520Hz</span>
+          </div>
+        </div>
+        <button id="btnCloseComm" type="button" class="btn btn-sm">返回航行</button>
+      </div>
+
+      <div id="commStory" class="comm-story"></div>
+      <canvas id="scopeCanvas" width="380" height="56" aria-label="信号示波器"></canvas>
+
+      <div class="tree-head">
+        <span class="mono">SVG 动态二叉树（单源同步）</span>
+        <button id="btnToggleTree" type="button" class="btn btn-xs">隐藏辅助</button>
+      </div>
+      <div id="treeBox" class="tree-box">
+        <div class="tree-path mono">
+          <span id="treePathText" class="tree-path-text">起点</span>
+          <span id="treeMatchText" class="tree-match">当前：起点</span>
+        </div>
+        <svg id="morseTreeSvg" viewBox="0 0 420 156" aria-label="莫尔斯二叉树"></svg>
+      </div>
+      <div id="treeLockedHint" class="tree-locked mono hidden">
+        正式探索默认关闭辅助。扫描火星附近【机遇号】获取「自动解码芯片」后可随时开启。
+      </div>
+
+      <!-- 1. 接收破译 -->
+      <div id="phaseDecode" class="phase">
+        <div class="phase-head">
+          <strong class="phase-title">1. 听音破译信号</strong>
+          <div class="phase-tools">
+            <button id="btnBlindMode" type="button" class="btn btn-xs mono">🎧 盲听: 关</button>
+            <button id="btnReplay" type="button" class="btn btn-xs btn-replay">↻ 重播</button>
+            <button id="btnQuickDecode" type="button" class="btn btn-xs">快捷填入</button>
+          </div>
+        </div>
+        <div id="rxMorseStrip" class="rx-strip mono" aria-live="polite"></div>
+        <div id="maskedHint" class="masked-hint mono hidden"></div>
+        <div id="choiceGrid" class="choice-grid"></div>
+        <div class="manual-row">
+          <label class="sr-only" for="manualDecodeInput">手动输入破译单词</label>
+          <input
+            id="manualDecodeInput"
+            type="text"
+            class="text-input mono manual-input"
+            placeholder="手动输入破译单词"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="characters"
+            spellcheck="false"
+          />
+          <button id="btnManualDecode" type="button" class="btn">确认</button>
+        </div>
+        <div id="decodeMsg" class="msg mono" aria-live="polite"></div>
+      </div>
+
+      <!-- 2. 电键发报 -->
+      <div id="phaseReply" class="phase hidden">
+        <div class="tx-target-box">
+          <div>
+            <div class="tx-target-label">2. 敲击铜制电键回复（发报会增加暴露值）：</div>
+            <div class="mono tx-target-words">
+              <strong id="txTargetWord" class="tx-target-word">E</strong>
+              <span id="txTargetMorse" class="tx-target-morse">·</span>
+            </div>
+          </div>
+          <button id="btnAutoFillTx" type="button" class="btn btn-xs btn-replay">快捷填入</button>
+        </div>
+
+        <div id="endingRow" class="ending-row hidden">
+          <button id="btnFillHere" type="button" class="btn btn-amber ending-btn">
+            填入 HERE（点燃灯塔）
+          </button>
+          <button id="btnFillOff" type="button" class="btn btn-red ending-btn">填入 OFF（保持沉默）</button>
+        </div>
+
+        <div class="tx-monitor">
+          <div class="tx-monitor-head mono">
+            <span>松开 720ms 自动切分</span>
+            <span>已识别：<strong id="txDecoded" class="tx-decoded">---</strong></span>
+          </div>
+          <div id="txBuffer" class="tx-buffer mono">_</div>
+          <div class="hold-meter">
+            <div class="hold-labels mono">
+              <span>短点 · (&lt;210ms)</span><span id="holdMs">0ms</span><span>长划 — (≥210ms)</span>
+            </div>
+            <div class="track"><div id="holdFill" class="track-fill"></div></div>
+          </div>
+        </div>
+
+        <button id="copperKey" type="button" class="copper-key">
+          按住敲击铜制电键<span class="kb-hint">（或空格）</span>
+        </button>
+        <div class="tx-actions">
+          <button id="btnSendTx" type="button" class="btn btn-amber tx-send">发送回音</button>
+          <button id="btnBackTx" type="button" class="btn">退格</button>
+          <button id="btnClearTx" type="button" class="btn">清空</button>
+        </div>
+        <div id="replyMsg" class="msg mono" aria-live="polite"></div>
+      </div>
+    </aside>
+
+    <!-- 星际日志抽屉 -->
+    <aside id="drawer" aria-label="星际日志与天文档案">
+      <div class="drawer-head">
+        <strong class="drawer-title">星际日志 &amp; 天文档案</strong>
+        <button id="btnCloseDrawer" type="button" class="btn btn-sm">关闭</button>
+      </div>
+      <div id="drawerBody" class="drawer-body"></div>
+    </aside>
+
+    <!-- 终章弹窗 -->
+    <div id="endingModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="endTitle">
+      <div class="panel modal-card">
+        <div id="endIcon" class="end-icon">✦</div>
+        <h2 id="endTitle" class="end-title">终章</h2>
+        <p id="endStory" class="end-story"></p>
+        <div class="modal-actions">
+          <button id="btnKeepExplore" type="button" class="btn modal-btn">继续自由探索</button>
+          <button id="btnRestart" type="button" class="btn btn-amber modal-btn">重新启航</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 星际穿梭门弹窗 -->
+    <div id="gateModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+      <div class="panel modal-card gate-card">
+        <div class="gate-kicker mono">HYPERSPACE TRANSIT NODE</div>
+        <h2 id="gateTitle" class="gate-title">星际穿梭门</h2>
+        <p class="gate-desc">选择目标跃迁锚点（跃迁脉冲会增加 +12% 信号暴露值）</p>
+        <div id="gateList" class="gate-grid"></div>
+        <button id="btnCloseGate" type="button" class="btn modal-wide-btn">取消并留在当前空域</button>
+      </div>
+    </div>
+
+    <!-- 经典天文档案收藏卡弹窗 -->
+    <div
+      id="archiveModal"
+      class="archive-modal-bg hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="acTitle"
+    >
+      <div class="archive-card">
+        <span class="archive-corner ac-tl"></span>
+        <span class="archive-corner ac-tr"></span>
+        <span class="archive-corner ac-bl"></span>
+        <span class="archive-corner ac-br"></span>
+        <div class="archive-head">
+          <div>
+            <div id="acCode" class="archive-code mono">ARCHIVE-00 · NASA / ECHO-04</div>
+            <h3 id="acTitle" class="archive-title">天体名称</h3>
+          </div>
+          <div class="archive-badges">
+            <span id="acBadge" class="tag tag-amber mono">已归档</span>
+            <span id="acBlindStamp" class="blind-stamp mono hidden">★ BLIND DECODE</span>
+          </div>
+        </div>
+        <div id="acPhotoWrap" class="archive-photo-wrap"></div>
+        <div id="acSpecs" class="archive-specs mono"></div>
+        <div id="acHistory" class="archive-note"></div>
+        <div id="acEchoNote" class="archive-note echo mono"></div>
+        <div class="archive-actions">
+          <button id="btnEnterM31FromCard" type="button" class="btn btn-cyan archive-enter-btn hidden">
+            ✦ 跃迁进入仙女座星系 (M31)
+          </button>
+          <button
+            id="btnEnterM51FromCard"
+            type="button"
+            class="btn btn-cyan archive-enter-btn archive-enter-btn-m51 hidden"
+          >
+            ✦ 跃迁进入涡状星系 (M51)
+          </button>
+          <button id="btnCloseArchive" type="button" class="btn btn-amber archive-close-btn">
+            收入星际图鉴并继续
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 虫洞跃迁过场遮罩 -->
+    <div id="warpOverlay" class="mono" aria-hidden="true">正在建立跨星系虫洞...</div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

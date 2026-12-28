@@ -1,0 +1,106 @@
+/* 手机竖屏 / 手机横屏适配。桌面端通信面板的避让由 hud.js 的 syncCommPanelBounds 与 comm.css 兜底。 */
+
+/* 手机竖屏优化 */
+@media (max-width: 640px) {
+  #minimapCanvas {
+    width: 104px;
+    height: 104px;
+  }
+  #hudLeft {
+    /* 右侧留给小地图：12px 边距 + 118px 小地图盒 + 12px 边距 + 4px 间隙 = 146px（旧版 134px 会与小地图重叠 8px）。 */
+    width: calc(100vw - 146px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    padding: 8px 10px;
+  }
+  #hudTargetName {
+    font-size: 12px !important;
+  }
+  #hudTip {
+    font-size: 10px !important;
+  }
+  #bottomLeftStack {
+    display: none;
+  }
+  #bottomBar {
+    justify-content: flex-end;
+  }
+  #actionBtns {
+    max-width: calc(100vw - 146px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    gap: 6px;
+  }
+  #actionBtns .btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+  #commPanel {
+    top: auto;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    left: calc(8px + env(safe-area-inset-left));
+    right: calc(8px + env(safe-area-inset-right));
+    width: auto;
+    max-width: none;
+    height: 68dvh;
+    max-height: 68dvh;
+    border-radius: 18px 18px 12px 12px;
+  }
+  #phaseReply {
+    position: relative;
+  }
+  #copperKey {
+    height: 58px;
+    font-size: 15px;
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+  }
+  .hint-inline,
+  .kb-hint {
+    display: none !important;
+  }
+}
+
+/* 手机横屏优化 */
+@media (max-height: 500px) {
+  #hudLeft {
+    padding: 6px 10px;
+    width: min(290px, 42vw);
+  }
+  #hudTip {
+    display: none;
+  }
+  #minimapCanvas {
+    width: 92px;
+    height: 92px;
+  }
+  #moduleStrip {
+    display: none;
+  }
+  #commPanel {
+    top: calc(8px + env(safe-area-inset-top));
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    left: auto;
+    right: calc(8px + env(safe-area-inset-right));
+    width: min(420px, 52vw);
+    max-height: none;
+    height: auto;
+  }
+  #actionBtns .btn {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+  .kb-hint {
+    display: none !important;
+  }
+}
+
+/* 窄桌面 / 平板：顶部警告条下移，避免与左上 HUD 重叠 */
+@media (max-width: 1023px) and (min-width: 641px) and (min-height: 501px) {
+  #topWarnStack {
+    top: calc(144px + env(safe-area-inset-top));
+    left: calc(12px + env(safe-area-inset-left));
+    transform: none;
+    align-items: flex-start;
+    max-width: calc(100vw - 200px);
+  }
+}

@@ -1,0 +1,314 @@
+import { test, expect } from '@playwright/test';
+import {
+  attachErrorCollector,
+  closeArchive,
+  completeTutorial,
+  decodeByChoice,
+  grantModule,
+  openCommById,
+  solveWithAutofill,
+  startGame,
+} from './helpers.js';
+
+test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门', () => {
+  test('回收机遇号芯片：正式探索中可展开/收起二叉树辅助，快捷填入恢复', async ({ page }) => {
+    const errors = attachErrorCollector(page);
+    await startGame(page);
+
+    // 教学阶段辅助仍可用：顺手回收「机遇号」的自动解码芯片
+    await solveWithAutofill(page, {
+      id: 'opportunity',
+      title: '探测器 · 机遇号',
+      rx: 'LOW',
+      tx: 'LOW 或 OK',
+      badge: '模块已回收',
+    });
+    await expect(page.locator('#acTitle')).toHaveText('机遇号');
+    await expect(page.locator('#btnAutoFillTx')).toBeHidden();
+    expect(await page.evaluate(() => window.__game.state.txLetters.join(' '))).toBe('.-.. --- .--');
+    await closeArchive(page);
+
+    await expect(page.locator('#hudProbe')).toHaveText('模块 1/4');
+    await expect(page.locator('#modChip')).toHaveClass(/active/);
+    await expect(page.locator('#toast .inner')).toContainText('获得模块：【自动解码芯片】');
+    const logs = await page.evaluate(() => window.__game.state.logs.map((l) => l.text));
+    expect(logs.some((t) => t.includes('回收模块：【自动解码芯片】'))).toBe(true);
+
+    // 完成新手引导后，正式探索默认锁定二叉树——但已持有芯片，所以可以随时展开/收起
+    await completeTutorial(page);
+    await openCommById(page, 'mars');
+    await expect(page.locator('#treeLockedHint')).toBeHidden();
+    await expect(page.locator('#btnToggleTree')).toBeVisible();
+    await expect(page.locator('#btnToggleTree')).toHaveText('隐藏辅助');
+    await expect(page.locator('#treeBox')).toBeVisible();
+    await expect(page.locator('#btnQuickDecode')).toBeVisible();
+
+    await page.click('#btnToggleTree');
+    await expect(page.locator('#treeBox')).toBeHidden();
+    await expect(page.locator('#btnToggleTree')).toHaveText('显示二叉树');
+    await page.click('#btnToggleTree');
+    await expect(page.locator('#treeBox')).toBeVisible();
+    await expect(page.locator('#btnToggleTree')).toHaveText('隐藏辅助');
+
+    // 二叉树辅助可用时，进入发报阶段也会恢复「快捷填入」
+    await decodeByChoice(page, 'DONT');
+    await expect(page.locator('#btnAutoFillTx')).toBeVisible();
+
+    await page.click('#btnCloseComm');
+    await expect(page.locator('#commPanel')).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
+  test('回收旅行者号天线：声纳半径提升到 460，单次扫描只增加 13 暴露值', async ({ page }) => {
+    const errors = attachErrorCollector(page);
+    await startGame(page);
+    await completeTutorial(page);
+    await grantModule(page, 'chip'); // 用于走快捷填入，不参与本用例断言
+
+    // 暴露值每帧都会自然衰减（6.5/s），所以用逐帧峰值来测「这一下扫描加了多少」，
+    // 避免外部轮询的延迟把读数拉低。
+    const armExposurePeak = () =>
+      page.evaluate(() => {
+        cancelAnimationFrame(window.__peakRaf);
+        window.__peakExposure = 0;
+        const tick = () => {
+          window.__peakExposure = Math.max(window.__peakExposure, window.__game.state.exposure);
+          window.__peakRaf = requestAnimationFrame(tick);
+        };
+        tick();
+      });
+
+    // 没有天线时：声纳半径 340，教学结束后扫描会增加 18 暴露值
+    // 先移到没有目标、也不在任何掩护区内的空旷位置，避免声纳波命中别的对象或吃到掩护减半
+    await page.evaluate(() => {
+      const s = window.__game.state;
+      s.ship.scanCd = 0;
+      s.exposure = 0;
+      window.__game.actions.teleport(0, 700);
+    });
+    await armExposurePeak();
+    await page.keyboard.press('Space');
+    await expect.poll(() => page.evaluate(() => window.__game.state.sonarWaves[0]?.maxR ?? null)).toBe(340);
+    await expect.poll(() => page.evaluate(() => window.__peakExposure)).toBeGreaterThan(17.5);
+    const firstScanExposure = await page.evaluate(() => window.__peakExposure);
+    expect(firstScanExposure).toBeLessThanOrEqual(18);
+
+    // 等声纳波结束（附近没有目标，不会弹窗）
+    await expect.poll(() => page.evaluate(() => window.__game.state.sonarWaves.length)).toBe(0);
+    await expect(page.locator('#commPanel')).toBeHidden();
+    await page.evaluate(() => cancelAnimationFrame(window.__peakRaf));
+
+    // 回收旅行者 1 号 → 深空监听天线
+    await solveWithAutofill(page, {
+      id: 'voyager',
+      title: '探测器 · 旅行者 1 号',
+      rx: 'VGR',
+      tx: 'VGR 或 OK',
+      badge: '模块已回收',
+    });
+    await expect(page.locator('#acTitle')).toHaveText('旅行者 1 号');
+    await closeArchive(page);
+
+    await expect(page.locator('#hudProbe')).toHaveText('模块 2/4');
+    await expect(page.locator('#modAntenna')).toHaveClass(/active/);
+    await expect(page.locator('#modChip')).toHaveClass(/active/);
+
+    // 装备天线后：半径 460，扫描只增加 13 暴露值
+    await page.evaluate(() => {
+      const s = window.__game.state;
+      s.ship.scanCd = 0;
+      s.exposure = 0;
+      window.__game.actions.teleport(0, 700);
+    });
+    await armExposurePeak();
+    await page.keyboard.press('Space');
+    await expect.poll(() => page.evaluate(() => window.__game.state.sonarWaves[0]?.maxR ?? null)).toBe(460);
+    await expect.poll(() => page.evaluate(() => window.__peakExposure)).toBeGreaterThan(12.5);
+    const secondScanExposure = await page.evaluate(() => window.__peakExposure);
+    expect(secondScanExposure).toBeLessThanOrEqual(13);
+    await page.evaluate(() => cancelAnimationFrame(window.__peakRaf));
+
+    expect(errors).toEqual([]);
+  });
+
+  test('回收卡西尼号滤波模块：解锁诱饵；静默清航点；小行星带与木星磁暴提供掩护', async ({ page }) => {
+    const errors = attachErrorCollector(page);
+    await startGame(page);
+    await completeTutorial(page);
+    await grantModule(page, 'chip');
+
+    await expect(page.locator('#btnDecoy')).toBeHidden();
+    await solveWithAutofill(page, {
+      id: 'cassini',
+      title: '探测器 · 卡西尼号',
+      rx: 'END',
+      tx: 'END 或 OK',
+      badge: '模块已回收',
+    });
+    await expect(page.locator('#acTitle')).toHaveText('卡西尼号');
+    await closeArchive(page);
+
+    await expect(page.locator('#modFilter')).toHaveClass(/active/);
+    await expect(page.locator('#hudProbe')).toHaveText('模块 2/4');
+    await expect(page.locator('#btnDecoy')).toBeVisible();
+
+    // 点击主画布设置航点，然后 Q 进入静默：航点被清除
+    await page.mouse.click(820, 420);
+    await expect.poll(() => page.evaluate(() => Boolean(window.__game.state.waypoint))).toBe(true);
+    await page.keyboard.press('q');
+    await expect.poll(() => page.evaluate(() => window.__game.state.silentMode)).toBe(true);
+    await expect(page.locator('#btnSilent')).toHaveClass(/btn-silent-on/);
+    await expect(page.locator('#btnSilent')).toContainText('静默中');
+    expect(await page.evaluate(() => window.__game.state.waypoint)).toBeNull();
+    await page.keyboard.press('q');
+    await expect.poll(() => page.evaluate(() => window.__game.state.silentMode)).toBe(false);
+    await expect(page.locator('#btnSilent')).not.toHaveClass(/btn-silent-on/);
+
+    // E 部署诱饵：进入冷却，按钮禁用并显示倒计时
+    await page.keyboard.press('e');
+    await expect(page.locator('#toast .inner')).toHaveText('◈ 已抛射假信标！猎手正转向诱饵坐标');
+    const decoyState = await page.evaluate(() => {
+      const s = window.__game.state;
+      return { decoy: s.decoy, decoyCd: s.decoyCd };
+    });
+    expect(decoyState.decoy).not.toBeNull();
+    expect(decoyState.decoyCd).toBeGreaterThan(17);
+    await expect(page.locator('#btnDecoy')).toBeDisabled();
+    await expect(page.locator('#btnDecoy')).toHaveText(/^◈ \d+s$/);
+
+    // 小行星带：540 < dSun < 620 → 小行星掩护
+    await page.evaluate(() => window.__game.actions.teleport(580, 0));
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const s = window.__game.state;
+          return { cover: s.coverType, belt: s.beltDiscovered, ring: s.ringNoiseActive };
+        })
+      )
+      .toEqual({ cover: 'asteroid', belt: true, ring: true });
+    await expect(page.locator('#coverWarn')).toBeVisible();
+
+    // 木星磁暴：time % 9 < 2.5 且靠近木星 → storm 掩护，同时提示磁暴干扰
+    await page.evaluate(() => {
+      const s = window.__game.state;
+      s.time = 0;
+      window.__game.actions.teleportTo('jupiter');
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const s = window.__game.state;
+          return { cover: s.coverType, storm: s.inStorm, burst: s.jupiterBurstActive };
+        })
+      )
+      .toEqual({ cover: 'storm', storm: true, burst: true });
+    await expect(page.locator('#stormWarn')).toBeVisible();
+    await expect(page.locator('#coverWarn')).toBeVisible();
+
+    // 离开磁暴窗口：掩护消失
+    await page.evaluate(() => {
+      window.__game.state.time = 3;
+      window.__game.actions.teleport(0, 1500);
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const s = window.__game.state;
+          return { cover: s.coverType, storm: s.inStorm };
+        })
+      )
+      .toEqual({ cover: '', storm: false });
+    await expect(page.locator('#coverWarn')).toBeHidden();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('曲率加速器：按住 Shift 进入超曲率巡航，消耗曲率电容并拉远镜头；松开后回充', async ({ page }) => {
+    const errors = attachErrorCollector(page);
+    await startGame(page);
+    await completeTutorial(page);
+    await grantModule(page, 'warp');
+
+    await expect(page.locator('#modWarp')).toHaveClass(/active/);
+    await expect(page.locator('#warpCapWrap')).toBeVisible();
+    await expect(page.locator('#warpCapVal')).toHaveText('100%');
+    const startPos = await page.evaluate(() => ({ ...window.__game.state.ship }));
+
+    await page.keyboard.down('Shift');
+    await page.keyboard.down('w');
+    await expect
+      .poll(() => page.evaluate(() => window.__game.state.warpCap), { timeout: 3000 })
+      .toBeLessThan(85);
+
+    const cruising = await page.evaluate(() => {
+      const s = window.__game.state;
+      return { y: s.ship.y, zoom: s.cam.zoom, warpCap: s.warpCap, exposure: s.exposure, vy: s.ship.vy };
+    });
+    expect(cruising.vy).toBeLessThan(-100); // 超曲率速度远高于普通推进 320
+    expect(cruising.zoom).toBeLessThan(0.85); // 超曲率镜头 0.62×
+    expect(cruising.y).toBeLessThan(startPos.y - 20);
+    await expect(page.locator('#warpCapVal')).not.toHaveText('100%');
+
+    await page.keyboard.up('w');
+    await page.keyboard.up('Shift');
+    const releasedCap = await page.evaluate(() => window.__game.state.warpCap);
+    await expect
+      .poll(() => page.evaluate(() => window.__game.state.warpCap), { timeout: 3000 })
+      .toBeGreaterThan(releasedCap + 3);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('太阳系星际穿梭门：靠近后按 G 弹出锚点列表，选择另一锚点跃迁并增加 12 暴露值', async ({ page }) => {
+    const errors = attachErrorCollector(page);
+    await startGame(page);
+    await completeTutorial(page);
+
+    // 传送到内环锚点（orbit 365，运行时轨道角取 state.angles.inner）
+    await page.evaluate(() => {
+      const s = window.__game.state;
+      const ang = s.angles.inner;
+      s.exposure = 0;
+      window.__game.actions.teleport(Math.cos(ang) * 365, Math.sin(ang) * 365);
+    });
+    await expect.poll(() => page.evaluate(() => window.__game.state.activeGate?.id ?? null)).toBe('inner');
+    await expect(page.locator('#btnWarpGate')).toBeVisible();
+
+    await page.keyboard.press('g');
+    await expect(page.locator('#gateModal')).toBeVisible();
+    await expect(page.locator('#gateTitle')).toHaveText('INNER-GATE · 内环锚点（水/金/地附近）');
+    const gateButtons = page.locator('#gateList button');
+    await expect(gateButtons).toHaveCount(3);
+    await expect(page.locator('#gateList button[data-gid="belt"]')).toContainText('未知锚点 · BELT-GATE');
+    await expect(page.locator('#gateList button[data-gid="belt"] .gate-state')).toHaveText('盲跃');
+
+    await page.click('#gateList button[data-gid="belt"]');
+    await expect(page.locator('#gateModal')).toBeHidden();
+    await expect(page.locator('#toast .inner')).toHaveText('⇶ 跃迁完成：抵达 BELT-GATE');
+
+    const after = await page.evaluate(() => {
+      const s = window.__game.state;
+      return {
+        gates: [...s.discoveredGates],
+        distFromSun: Math.hypot(s.ship.x, s.ship.y),
+        exposure: s.exposure,
+        logs: s.logs.length,
+      };
+    });
+    expect(after.gates).toEqual(['inner', 'belt']);
+    expect(after.distFromSun).toBeGreaterThan(650);
+    expect(after.distFromSun).toBeLessThan(700);
+    // 跃迁脉冲 +12 暴露值（之后没有推进，只有极慢的自然衰减）
+    expect(after.exposure).toBeGreaterThan(9);
+    expect(after.exposure).toBeLessThanOrEqual(12);
+
+    // 再次打开弹窗：已发现的锚点显示「可直达」
+    await page.keyboard.press('g');
+    await expect(page.locator('#gateList button[data-gid="inner"]')).toContainText('可直达');
+    await expect(page.locator('#gateList button[data-gid="inner"] .gate-state')).toHaveText('可直达');
+    await page.click('#btnCloseGate');
+    await expect(page.locator('#gateModal')).toBeHidden();
+
+    expect(errors).toEqual([]);
+  });
+});

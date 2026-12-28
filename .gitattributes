@@ -1,0 +1,11 @@
+# 仓库内统一使用 LF 换行（与 .editorconfig / Prettier 的 end_of_line = lf 保持一致），
+# 避免 Windows 下 core.autocrlf 把检出文件转成 CRLF 导致 npm run format:check 失败。
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary

@@ -1,0 +1,224 @@
+/* 设计变量、全局重置与通用控件（面板 / 按钮 / 标签 / 动画）。 */
+:root {
+  --bg: #04070f;
+  --panel: rgba(5, 11, 22, 0.92);
+  --cyan: #2dd4bf;
+  --sky: #38bdf8;
+  --amber: #f59e0b;
+  --amber-l: #fcd34d;
+  --red: #ef4444;
+  --text: #e6f7f4;
+  --muted: #7ea3aa;
+  --border: rgba(45, 212, 191, 0.32);
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  overscroll-behavior: none;
+  touch-action: none;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+#gameCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
+  touch-action: none;
+}
+
+.crt-vignette {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  background: radial-gradient(circle at center, transparent 58%, rgba(2, 5, 12, 0.72) 100%);
+  transition: box-shadow 0.25s ease;
+}
+.crt-vignette.danger {
+  box-shadow: inset 0 0 90px rgba(239, 68, 68, 0.45);
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(45, 212, 191, 0.36);
+  background: rgba(10, 22, 40, 0.94);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    transform 0.08s ease,
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+.btn:hover:not(:disabled) {
+  background: rgba(45, 212, 191, 0.18);
+  border-color: var(--cyan);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.btn:focus-visible {
+  outline: 2px solid var(--amber-l);
+  outline-offset: 2px;
+}
+.btn-cyan {
+  background: linear-gradient(135deg, #2dd4bf, #38bdf8);
+  color: #031614;
+  border: none;
+  box-shadow: 0 0 18px rgba(45, 212, 191, 0.35);
+}
+.btn-amber {
+  background: linear-gradient(135deg, #f59e0b, #fcd34d);
+  color: #221202;
+  border: none;
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.35);
+}
+.btn-red {
+  background: linear-gradient(135deg, #b91c1c, #ef4444);
+  color: #fff;
+  border: none;
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.32);
+}
+/* 渐变主按钮悬停时保持渐变底色，只做轻微提亮（通用 .btn:hover 会覆盖渐变背景）。 */
+.btn-cyan:hover:not(:disabled) {
+  background: linear-gradient(135deg, #2dd4bf, #38bdf8);
+  border-color: transparent;
+  filter: brightness(1.08);
+}
+.btn-amber:hover:not(:disabled) {
+  background: linear-gradient(135deg, #f59e0b, #fcd34d);
+  border-color: transparent;
+  filter: brightness(1.08);
+}
+.btn-red:hover:not(:disabled) {
+  background: linear-gradient(135deg, #b91c1c, #ef4444);
+  border-color: transparent;
+  filter: brightness(1.08);
+}
+.btn-silent-on {
+  background: rgba(15, 23, 42, 0.96);
+  color: #38bdf8;
+  border-color: #38bdf8;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.38);
+}
+.btn-blind-on {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: #fcd34d;
+  color: #fcd34d;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.35);
+}
+.btn-sm {
+  padding: 6px 10px;
+  font-size: 11px;
+}
+.btn-xs {
+  padding: 5px 8px;
+  font-size: 10.5px;
+}
+
+.tag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(45, 212, 191, 0.15);
+  border: 1px solid rgba(45, 212, 191, 0.4);
+  color: var(--cyan);
+}
+.tag-amber {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: var(--amber-l);
+}
+.tag-muted {
+  background: rgba(126, 163, 170, 0.14);
+  border-color: rgba(126, 163, 170, 0.35);
+  color: #9fc6c2;
+}
+.tag-red {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+}
+.tag-violet {
+  background: rgba(167, 139, 250, 0.16);
+  border-color: rgba(167, 139, 250, 0.45);
+  color: #c4b5fd;
+}
+
+@keyframes commShake {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  25% {
+    transform: translate(-2px, 1.5px);
+  }
+  50% {
+    transform: translate(2px, -1px);
+  }
+  75% {
+    transform: translate(-1.5px, -1.5px);
+  }
+}
+.panel-shake {
+  animation: commShake 0.14s ease-in-out;
+}
