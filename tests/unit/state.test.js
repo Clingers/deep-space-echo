@@ -65,7 +65,17 @@ describe('createInitialState', () => {
     for (const key of LEGACY_STATE_KEYS) {
       expect(s, `缺少字段 ${key}`).toHaveProperty(key);
     }
-    for (const key of ['angles', 'asteroids', 'solarFlareActive', 'activeGate', 'decodeTimer']) {
+    for (const key of [
+      'angles',
+      'asteroids',
+      'solarFlareActive',
+      'activeGate',
+      'decodeTimer',
+      'blindFailed',
+      'sessionBlind',
+      'txAutofilled',
+      'silentCd',
+    ]) {
       expect(s, `缺少字段 ${key}`).toHaveProperty(key);
     }
   });
@@ -82,6 +92,10 @@ describe('createInitialState', () => {
     expect(s.silentMode).toBe(false);
     expect(s.treeVisible).toBe(true);
     expect(s.blindMode).toBe(false);
+    expect(s.sessionBlind).toBe(false);
+    expect(s.blindFailed.size).toBe(0);
+    expect(s.txAutofilled).toBe(false);
+    expect(s.silentCd).toBe(0);
     expect(s.interceptCount).toBe(0);
     expect(s.ship).toMatchObject({ x: 0, y: 1720, vx: 0, vy: 0, scanCd: 0, scanMax: 1.1 });
     expect(s.cam).toMatchObject({ x: 0, y: 1720, zoom: 1 });
@@ -105,6 +119,7 @@ describe('createInitialState', () => {
     const b = createInitialState();
     expect(a).not.toBe(b);
     expect(a.discovered).not.toBe(b.discovered);
+    expect(a.blindFailed).not.toBe(b.blindFailed);
     expect(a.ship).not.toBe(b.ship);
     expect(a.hunter).not.toBe(b.hunter);
     expect(a.hunter.sweeps).not.toBe(b.hunter.sweeps);
@@ -146,6 +161,8 @@ describe('resetGameState（重新启航回归测试）', () => {
     s.discovered.add('pluto');
     s.cleared.add('pluto');
     s.blindCleared.add('pluto');
+    s.blindFailed.add('mars');
+    s.sessionBlind = true;
     s.masteredLetters.add('E');
     s.blindLetters.add('E');
     s.modules.add('filter');
@@ -179,6 +196,7 @@ describe('resetGameState（重新启航回归测试）', () => {
     s.keyDownAt = 500;
     s.txCurr = '.-';
     s.txLetters = ['.', '-'];
+    s.txAutofilled = true;
     s.splitTimer = 42;
     s.rafId = 99;
     s.lastTs = 123456;
@@ -186,6 +204,7 @@ describe('resetGameState（重新启航回归测试）', () => {
     s.edgeWarnCd = 2;
     s.exposure = 77;
     s.silentMode = true;
+    s.silentCd = 4.5;
     s.coverType = 'storm';
     s.interceptCount = 3;
     s.decoy = { x: 10, y: 20, life: 8 };
@@ -224,6 +243,7 @@ describe('resetGameState（重新启航回归测试）', () => {
     expect(s.discovered.size).toBe(0);
     expect(s.cleared.size).toBe(0);
     expect(s.blindCleared.size).toBe(0);
+    expect(s.blindFailed.size).toBe(0);
     expect(s.masteredLetters.size).toBe(0);
     expect(s.blindLetters.size).toBe(0);
     expect(s.modules.size).toBe(0);
@@ -246,6 +266,7 @@ describe('resetGameState（重新启航回归测试）', () => {
     expect(s.starsNear).toEqual([]);
     expect(s.activeObj).toBeNull();
     expect(s.blindMode).toBe(false);
+    expect(s.sessionBlind).toBe(false);
     expect(s.treeVisible).toBe(true);
     expect(s.inStorm).toBe(false);
     expect(s.jupiterBurstActive).toBe(false);
@@ -260,6 +281,7 @@ describe('resetGameState（重新启航回归测试）', () => {
     expect(s.keyDownAt).toBe(0);
     expect(s.txCurr).toBe('');
     expect(s.txLetters).toEqual([]);
+    expect(s.txAutofilled).toBe(false);
     expect(s.splitTimer).toBeNull();
     expect(s.decodeTimer).toBeNull();
     expect(s.rafId).toBeNull();
@@ -268,6 +290,7 @@ describe('resetGameState（重新启航回归测试）', () => {
     expect(s.edgeWarnCd).toBe(0);
     expect(s.exposure).toBe(0);
     expect(s.silentMode).toBe(false);
+    expect(s.silentCd).toBe(0);
     expect(s.coverType).toBe('');
     expect(s.interceptCount).toBe(0);
     expect(s.decoy).toBeNull();

@@ -1,5 +1,13 @@
 import { test, expect } from '@playwright/test';
-import { attachErrorCollector, closeArchive, openCommById, startGame } from './helpers.js';
+import {
+  attachErrorCollector,
+  closeArchive,
+  completeTutorial,
+  grantModule,
+  openCommById,
+  startGame,
+  typeReplyByMorse,
+} from './helpers.js';
 
 test.describe('新手引导与通信主流程', () => {
   test('启动 → 声纳发现冥王星 → 手动破译 → 快捷发报 → 档案卡 → 正式探索', async ({ page }) => {
@@ -119,65 +127,79 @@ test.describe('新手引导与通信主流程', () => {
     expect(errors).toEqual([]);
   });
 
-  test('盲听模式：隐藏接收条与二叉树、破译清零暴露值并盖上黄金印章', async ({ page }) => {
+  test('盲听锁定：必须在信号出现前开启，隐藏选项与辅助，手动破译清零暴露并获黄金印章', async ({ page }) => {
     const errors = attachErrorCollector(page);
     await startGame(page);
-    await openCommById(page, 'mars');
 
-    await expect(page.locator('#commTitle')).toHaveText('06 火星');
-    await expect(page.locator('#maskedHint')).toBeVisible();
-    await expect(page.locator('#maskedHint')).toContainText('D _ N T');
-    await expect(page.locator('#rxMorseStrip')).toContainText('[?]');
-
-    // 手动输入错误答案
-    await page.fill('#manualDecodeInput', 'home');
-    await page.click('#btnManualDecode');
-    await expect(page.locator('#decodeMsg')).toContainText('不匹配');
-    await expect(page.locator('#phaseDecode')).toBeVisible();
-
-    // 打开盲听
+    // 盲听开关在 HUD 右上角，只决定「下一个信号」；必须在打开面板前开启
+    await expect(page.locator('#btnBlindMode')).toHaveText('🎧 盲听: 关');
     await page.click('#btnBlindMode');
     await expect(page.locator('#btnBlindMode')).toHaveText('🎧 盲听: 开');
     await expect(page.locator('#btnBlindMode')).toHaveClass(/btn-blind-on/);
+    await expect(page.locator('#toast .inner')).toContainText('已开启盲听');
+
+    await openCommById(page, 'mars');
+    await expect(page.locator('#commTitle')).toHaveText('06 火星');
+    await expect(page.locator('#maskedHint')).toBeVisible();
+    await expect(page.locator('#maskedHint')).toContainText('D _ N T');
+    await expect(page.locator('#blindBadge')).toBeVisible();
     await expect(page.locator('#rxMorseStrip')).toHaveClass(/blind-hidden-box/);
-    await expect(page.locator('#rxMorseStrip')).toContainText('盲听模式已开启');
-    await expect(page.locator('#treeBox')).toBeHidden();
+    await expect(page.locator('#rxMorseStrip')).toContainText('盲听锁定');
+    await expect(page.locator('#choiceGrid')).toBeHidden();
+    await expect(page.locator('#choiceHint')).toBeHidden();
     await expect(page.locator('#btnQuickDecode')).toBeHidden();
+    await expect(page.locator('#treeBox')).toBeHidden();
     await expect(page.locator('#btnToggleTree')).toBeHidden();
     await expect(page.locator('#treeLockedHint')).toBeHidden();
 
-    // 盲听破译成功：清零暴露值、进入静默、记录金徽字母
+    // 面板打开后再切换盲听开关，不会改变当前信号已锁定的模式
+    await page.click('#btnBlindMode');
+    await expect(page.locator('#btnBlindMode')).toHaveText('🎧 盲听: 关');
+    await expect(page.locator('#toast .inner')).toContainText('只对下一个信号生效');
+    await expect(page.locator('#blindBadge')).toBeVisible();
+    await expect(page.locator('#rxMorseStrip')).toHaveClass(/blind-hidden-box/);
+    await expect(page.locator('#choiceGrid')).toBeHidden();
+    await expect(page.locator('#btnQuickDecode')).toBeHidden();
+    await page.click('#btnBlindMode'); // 重新打开，供后续断言 blindMode=true
+    await expect(page.locator('#btnBlindMode')).toHaveText('🎧 盲听: 开');
+
+    // 手动输入正确：盲听奖励清零暴露值、进入静默、记录金徽字母
     await page.evaluate(() => {
       window.__game.state.exposure = 48;
     });
-    await page.click('#choiceGrid button[data-w="DONT"]');
+    await page.fill('#manualDecodeInput', 'dont');
+    await page.click('#btnManualDecode');
     await expect(page.locator('#decodeMsg')).toContainText('破译成功：「DONT」');
     await expect(page.locator('#phaseReply')).toBeVisible();
     await expect(page.locator('#btnSilent')).toHaveClass(/btn-silent-on/);
-    await expect(page.locator('#toast')).toContainText('盲听破译成功');
+    await expect(page.locator('#toast .inner')).toContainText('盲听破译成功');
 
     const blindState = await page.evaluate(() => {
       const s = window.__game.state;
       return {
         exposure: s.exposure,
         blindCleared: [...s.blindCleared],
+        blindFailed: [...s.blindFailed],
         blindLetters: [...s.blindLetters].sort(),
         mastered: [...s.masteredLetters].sort(),
         silentMode: s.silentMode,
         blindMode: s.blindMode,
+        sessionBlind: s.sessionBlind,
       };
     });
     expect(blindState.exposure).toBe(0);
     expect(blindState.blindCleared).toEqual(['mars']);
+    expect(blindState.blindFailed).toEqual([]);
     expect(blindState.blindLetters).toEqual(['D', 'N', 'O', 'T']);
     expect(blindState.mastered).toEqual(['D', 'N', 'O', 'T']);
     expect(blindState.silentMode).toBe(true);
     expect(blindState.blindMode).toBe(true);
+    expect(blindState.sessionBlind).toBe(true);
 
-    // 教学阶段仍可使用「快捷填入」完成回复
-    await expect(page.locator('#btnAutoFillTx')).toBeVisible();
-    await page.click('#btnAutoFillTx');
-    await expect(page.locator('#txDecoded')).toHaveText('HEAR');
+    // 盲听锁定贯穿整段信号：发报阶段同样没有「快捷填入」，必须手动敲击电键
+    await expect(page.locator('#btnAutoFillTx')).toBeHidden();
+    await expect(page.locator('#treeBox')).toBeHidden();
+    await typeReplyByMorse(page, 'HEAR');
     await page.click('#btnSendTx');
     await expect(page.locator('#archiveModal')).toBeVisible();
     await expect(page.locator('#acTitle')).toHaveText('火星');
@@ -191,6 +213,103 @@ test.describe('新手引导与通信主流程', () => {
     await expect(page.locator('.letter-badge.blind')).toHaveText(['D', 'N', 'O', 'T']);
     await page.click('#btnCloseDrawer');
 
+    expect(errors).toEqual([]);
+  });
+
+  test('盲听中猜错：暴露 +8 并取消该信号的盲听资格；打开面板后才切盲听不算数', async ({ page }) => {
+    const errors = attachErrorCollector(page);
+    await startGame(page);
+    await completeTutorial(page);
+    await grantModule(page, 'chip'); // 让辅助按钮可见，验证开面板后再开盲听不会隐藏当前信号辅助
+
+    // 1) 非盲听打开火星，再按 HUD 盲听开关：只对下一个信号生效，当前信号仍显示明文、选项与辅助
+    await page.evaluate(() => {
+      window.__game.state.exposure = 20;
+    });
+    await openCommById(page, 'mars');
+    await expect(page.locator('#choiceGrid')).toBeVisible();
+    await expect(page.locator('#rxMorseStrip')).not.toHaveClass(/blind-hidden-box/);
+    await expect(page.locator('#btnQuickDecode')).toBeVisible();
+    await page.click('#btnBlindMode');
+    await expect(page.locator('#btnBlindMode')).toHaveText('🎧 盲听: 开');
+    await expect(page.locator('#toast .inner')).toContainText('只对下一个信号生效');
+    await expect(page.locator('#blindBadge')).toBeHidden();
+    await expect(page.locator('#choiceGrid')).toBeVisible();
+    await expect(page.locator('#rxMorseStrip')).not.toHaveClass(/blind-hidden-box/);
+    await expect(page.locator('#btnQuickDecode')).toBeVisible();
+    expect(
+      await page.evaluate(() => ({
+        blindMode: window.__game.state.blindMode,
+        sessionBlind: window.__game.state.sessionBlind,
+      }))
+    ).toEqual({ blindMode: true, sessionBlind: false });
+
+    // 当前信号手动破译成功：不算盲听，不清零暴露、不盖金章
+    await page.fill('#manualDecodeInput', 'DONT');
+    await page.press('#manualDecodeInput', 'Enter');
+    await expect(page.locator('#phaseReply')).toBeVisible();
+    const normalDecode = await page.evaluate(() => {
+      const s = window.__game.state;
+      return {
+        exposure: s.exposure,
+        blindCleared: s.blindCleared.size,
+        blindLetters: s.blindLetters.size,
+        silentMode: s.silentMode,
+      };
+    });
+    expect(normalDecode.exposure).toBeGreaterThan(15);
+    expect(normalDecode.blindCleared).toBe(0);
+    expect(normalDecode.blindLetters).toBe(0);
+    expect(normalDecode.silentMode).toBe(false);
+    await page.click('#btnCloseComm');
+    await expect.poll(() => page.evaluate(() => window.__game.state.gameState)).toBe('explore');
+
+    // 2) 盲听模式下重新打开火星：猜错「HOME」→ 暴露 +8，并且该信号永久失去盲听奖励资格
+    await openCommById(page, 'mars');
+    await expect(page.locator('#blindBadge')).toBeVisible();
+    await expect(page.locator('#choiceGrid')).toBeHidden();
+    await page.evaluate(() => {
+      window.__game.state.exposure = 30;
+    });
+    await page.fill('#manualDecodeInput', 'home');
+    await page.click('#btnManualDecode');
+    await expect(page.locator('#decodeMsg')).toContainText('不匹配');
+    await expect(page.locator('#decodeMsg')).toContainText('盲听资格已取消');
+    await expect(page.locator('#decodeMsg')).toContainText('暴露 +8%');
+    const afterWrong = await page.evaluate(() => {
+      const s = window.__game.state;
+      return { exposure: s.exposure, blindFailed: [...s.blindFailed] };
+    });
+    expect(afterWrong.blindFailed).toEqual(['mars']);
+    expect(afterWrong.exposure).toBeGreaterThan(36);
+    expect(afterWrong.exposure).toBeLessThanOrEqual(38);
+
+    // 之后即使手动输入正确，也只算普通破译：不清零暴露、不进入静默、不授予金章
+    await page.fill('#manualDecodeInput', 'DONT');
+    await page.click('#btnManualDecode');
+    await expect(page.locator('#decodeMsg')).toContainText('破译成功：「DONT」');
+    await expect(page.locator('#phaseReply')).toBeVisible();
+    await expect(page.locator('#btnSilent')).not.toHaveClass(/btn-silent-on/);
+    await expect(page.locator('#btnAutoFillTx')).toBeHidden();
+    const afterCorrect = await page.evaluate(() => {
+      const s = window.__game.state;
+      return {
+        exposure: s.exposure,
+        blindCleared: s.blindCleared.size,
+        blindLetters: s.blindLetters.size,
+        mastered: [...s.masteredLetters].sort(),
+        silentMode: s.silentMode,
+      };
+    });
+    expect(afterCorrect.exposure).toBeGreaterThan(32);
+    expect(afterCorrect.blindCleared).toBe(0);
+    expect(afterCorrect.blindLetters).toBe(0);
+    // 猜错只取消盲听资格，之后手动答对仍是普通破译：已掌握字母照常记录（含教学阶段的 E）
+    expect(afterCorrect.mastered).toEqual(['D', 'E', 'N', 'O', 'T']);
+    expect(afterCorrect.silentMode).toBe(false);
+
+    await page.click('#btnCloseComm');
+    await expect.poll(() => page.evaluate(() => window.__game.state.gameState)).toBe('explore');
     expect(errors).toEqual([]);
   });
 

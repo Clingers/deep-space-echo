@@ -3,7 +3,17 @@ import { $, vibrate, getDefaultZoom } from '../ui/dom.js';
 import { state } from '../core/store.js';
 import { getUniverse } from '../core/chapters.js';
 import { getPos } from '../core/geometry.js';
-import { addExposure, EXPOSURE_HIGH_WARN, SONAR_HIT_PADDING, SONAR_WAVE_SPEED } from '../core/rules.js';
+import {
+  addExposure,
+  EXPOSURE_BOOST_RATE,
+  EXPOSURE_DECAY_IDLE,
+  EXPOSURE_DECAY_SILENT,
+  EXPOSURE_HIGH_WARN,
+  EXPOSURE_HYPER_RATE,
+  EXPOSURE_THRUST_RATE,
+  SONAR_HIT_PADDING,
+  SONAR_WAVE_SPEED,
+} from '../core/rules.js';
 import { BODIES, PROBES, GALAXIES, WARP_GATES } from '../data/index.js';
 import { AudioSys } from './audio.js';
 import { revealFogAt } from './fog.js';
@@ -92,7 +102,10 @@ function updateMovement(dt) {
     ship.vx += ax * thrust * dt;
     ship.vy += ay * thrust * dt;
     ship.angle = Math.atan2(ay, ax);
-    addExposure(state, (hyper ? 22 : boost ? 14 : 4.5) * dt);
+    addExposure(
+      state,
+      (hyper ? EXPOSURE_HYPER_RATE : boost ? EXPOSURE_BOOST_RATE : EXPOSURE_THRUST_RATE) * dt
+    );
     if (hyper) state.warpCap = Math.max(0, state.warpCap - 36 * dt);
     const exhaust = hyper ? 260 : boost ? 140 : 65;
     state.particles.push({
@@ -107,7 +120,10 @@ function updateMovement(dt) {
     });
   } else {
     state.warpCap = Math.min(100, state.warpCap + 22 * dt);
-    state.exposure = Math.max(0, state.exposure - (state.silentMode ? 18 : 6.5) * dt);
+    state.exposure = Math.max(
+      0,
+      state.exposure - (state.silentMode ? EXPOSURE_DECAY_SILENT : EXPOSURE_DECAY_IDLE) * dt
+    );
   }
   updateWarpCapUi();
 
@@ -257,6 +273,7 @@ export function update(dt) {
 
   if (state.ship.scanCd > 0) state.ship.scanCd = Math.max(0, state.ship.scanCd - dt);
   if (state.decoyCd > 0) state.decoyCd = Math.max(0, state.decoyCd - dt);
+  if (state.silentCd > 0) state.silentCd = Math.max(0, state.silentCd - dt);
   if (state.decoy) {
     state.decoy.life -= dt;
     if (state.decoy.life <= 0) state.decoy = null;

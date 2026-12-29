@@ -23,7 +23,7 @@
         <div class="terminal-box mono">
           [系统日志 · 2089] 监听船 ECHO-04 已在柯伊伯带边缘苏醒。 • 完整太阳系 10 大天体 + 6 个河外已知星系 +
           4 座星际穿梭门； • 严格星系解锁：在太阳系破译 M31 / M51 后方可跃迁进入新篇章； •
-          黑暗森林法则：静默降温，盲听破译可清零暴露并获黄金印章。
+          黑暗森林法则：静默降温（解除后有冷却）；盲听需在信号出现前开启，破译成功清零暴露并获黄金印章。
         </div>
         <button id="btnStart" type="button" class="btn btn-cyan start-btn">启动观测站 · 进入未知星域</button>
       </div>
@@ -73,6 +73,14 @@
         <div class="mono hint-inline minimap-hint">左键航点 · 右键标记 · 声纳驱雾</div>
       </div>
       <div class="minimap-actions">
+        <button
+          id="btnBlindMode"
+          type="button"
+          class="btn mono btn-mute"
+          title="开启后，下一个信号将隐藏明文与选项，只能手动输入；盲听成功清零暴露并获黄金印章"
+        >
+          🎧 盲听: 关
+        </button>
         <button id="btnMute" type="button" class="btn mono btn-mute">音效: 开</button>
       </div>
     </div>
@@ -159,14 +167,26 @@
         <div class="phase-head">
           <strong class="phase-title">1. 听音破译信号</strong>
           <div class="phase-tools">
-            <button id="btnBlindMode" type="button" class="btn btn-xs mono">🎧 盲听: 关</button>
             <button id="btnReplay" type="button" class="btn btn-xs btn-replay">↻ 重播</button>
-            <button id="btnQuickDecode" type="button" class="btn btn-xs">快捷填入</button>
+            <button
+              id="btnQuickDecode"
+              type="button"
+              class="btn btn-xs"
+              title="辅助：直接填入答案，暴露 +10%，不获得盲听印章"
+            >
+              快捷填入 · 辅助
+            </button>
           </div>
+        </div>
+        <div id="blindBadge" class="blind-badge mono hidden">
+          🎧 盲听已锁定：本信号无明文、无选项、无辅助；破译成功清零暴露并获黄金印章
         </div>
         <div id="rxMorseStrip" class="rx-strip mono" aria-live="polite"></div>
         <div id="maskedHint" class="masked-hint mono hidden"></div>
         <div id="choiceGrid" class="choice-grid"></div>
+        <div id="choiceHint" class="hint-inline mono">
+          选项仅作低难度辅助，不获得盲听印章；正式探索中选错会增加暴露值
+        </div>
         <div class="manual-row">
           <label class="sr-only" for="manualDecodeInput">手动输入破译单词</label>
           <input
@@ -188,13 +208,20 @@
       <div id="phaseReply" class="phase hidden">
         <div class="tx-target-box">
           <div>
-            <div class="tx-target-label">2. 敲击铜制电键回复（发报会增加暴露值）：</div>
+            <div class="tx-target-label">2. 敲击铜制电键回复（发送回音 +10% 暴露，手动敲击不额外计费）：</div>
             <div class="mono tx-target-words">
               <strong id="txTargetWord" class="tx-target-word">E</strong>
               <span id="txTargetMorse" class="tx-target-morse">·</span>
             </div>
           </div>
-          <button id="btnAutoFillTx" type="button" class="btn btn-xs btn-replay">快捷填入</button>
+          <button
+            id="btnAutoFillTx"
+            type="button"
+            class="btn btn-xs btn-replay"
+            title="辅助：直接填入回复，额外暴露 +8%；也可以手动敲击电键"
+          >
+            快捷填入 · 辅助
+          </button>
         </div>
 
         <div id="endingRow" class="ending-row hidden">

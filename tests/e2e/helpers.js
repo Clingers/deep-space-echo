@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { MORSE_MAP } from '../../src/core/morse.js';
 
 /** 收集页面运行期间的 console.error 与未捕获异常；断言结束前应为空数组。 */
 export function attachErrorCollector(page) {
@@ -54,6 +55,7 @@ export async function replyWithAutofill(page) {
 /**
  * 用调试钩子直接打开目标通信面板，并走完整套「选项破译 → 快捷填入 → 发送 → 档案卡」流程。
  * 需要当前可用的二叉树辅助（教学阶段，或已回收自动解码芯片）。
+ * 注意：快捷填入属于辅助，正式探索中会额外增加暴露值（教学阶段豁免）。
  */
 export async function solveWithAutofill(page, { id, title, rx, badge, tx, beforeSend }) {
   await openCommById(page, id);
@@ -104,6 +106,31 @@ export async function holdCopperKey(page, ms) {
   await page.mouse.down();
   await page.waitForTimeout(ms);
   await page.mouse.up();
+}
+
+/**
+ * 在发报阶段用空格键敲出指定单词（与按住铜制电键等价，不经过「快捷填入」辅助）。
+ * 短按 <210ms 为点，长按 ≥210ms 为划；每个字母后等待 780ms 让 720ms 自动切分生效。
+ * 盲听锁定的信号不提供快捷填入，E2E 用这个辅助走真实手动发报。
+ */
+export async function typeReplyByMorse(page, word) {
+  // 先移除焦点，避免焦点停在按钮上时空格键触发按钮点击。
+  await page.evaluate(() => document.activeElement?.blur?.());
+  const text = String(word || '')
+    .trim()
+    .toUpperCase();
+  for (const ch of text) {
+    const code = MORSE_MAP[ch];
+    expect(code, `未知莫尔斯字母 ${ch}`).toBeTruthy();
+    for (const sym of code) {
+      await page.keyboard.down('Space');
+      await page.waitForTimeout(sym === '-' ? 280 : 60);
+      await page.keyboard.up('Space');
+      await page.waitForTimeout(40);
+    }
+    await page.waitForTimeout(780);
+  }
+  await expect(page.locator('#txDecoded')).toHaveText(text);
 }
 
 /** 读取元素包围盒（相对视口）。 */

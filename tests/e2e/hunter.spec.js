@@ -63,9 +63,10 @@ test.describe('暗影猎手：扫描波、掩护区、诱饵与紧急跃迁', ()
     expect(locked.huntTimer).toBeGreaterThan(9);
     expect(locked.targetX).toBe(locked.shipX);
 
-    // 3) 让猎手贴近到 30（< 38 截断距离）→ 触发紧急跃迁
+    // 3) 让猎手贴近到 30（< 38 截断距离）→ 触发紧急跃迁；故意保留冷却计时验证强制静默可绕过冷却
     await page.evaluate(() => {
       const s = window.__game.state;
+      s.silentCd = 5;
       s.hunter.x = s.ship.x + 30;
       s.hunter.y = s.ship.y;
       s.hunter.targetX = s.ship.x;
@@ -78,9 +79,11 @@ test.describe('暗影猎手：扫描波、掩护区、诱饵与紧急跃迁', ()
       return {
         gameState: s.gameState,
         silentMode: s.silentMode,
+        silentCd: s.silentCd,
         hunterState: s.hunter.state,
         huntTimer: s.hunter.huntTimer,
         sweepCd: s.hunter.sweepCd,
+        warpCap: s.warpCap,
         radius: Math.hypot(s.ship.x, s.ship.y),
         angle: Math.atan2(s.ship.y, s.ship.x),
         vx: s.ship.vx,
@@ -89,15 +92,20 @@ test.describe('暗影猎手：扫描波、掩护区、诱饵与紧急跃迁', ()
         commHidden: document.getElementById('commPanel').classList.contains('hidden'),
         toast: document.querySelector('#toast .inner').textContent,
         silentBtnOn: document.getElementById('btnSilent').classList.contains('btn-silent-on'),
-        logs: s.logs.length,
+        logs: s.logs.map((l) => l.text),
       };
     });
     expect(after.gameState).toBe('explore');
-    expect(after.silentMode).toBe(true);
+    expect(after.silentMode).toBe(true); // 截断强制静默可绕过传感器冷却
+    expect(after.silentCd).toBeGreaterThan(0);
     expect(after.silentBtnOn).toBe(true);
     expect(after.hunterState).toBe('patrol');
     expect(after.huntTimer).toBe(0);
-    expect(after.sweepCd).toBeGreaterThan(13); // 重置为 14 秒扫描间隔
+    // 截断后警戒升到 Lv.1：扫描间隔从 14s 缩短为 14 - 1.2 = 12.8s
+    expect(after.sweepCd).toBeGreaterThan(12.3);
+    expect(after.sweepCd).toBeLessThanOrEqual(12.8);
+    // 紧急跃迁的代价：曲率电容被清空（之后停靠会缓慢回充，因此只断言远低于 100）
+    expect(after.warpCap).toBeLessThan(10);
     // 紧急跃迁把飞船抛到 1580 半径外（太阳系），方向为原方位角 + 0.65
     expect(after.radius).toBeGreaterThan(1578);
     expect(after.radius).toBeLessThan(1582);
@@ -108,9 +116,101 @@ test.describe('暗影猎手：扫描波、掩护区、诱饵与紧急跃迁', ()
     expect(after.exposure).toBeGreaterThan(10);
     expect(after.exposure).toBeLessThanOrEqual(15);
     expect(after.commHidden).toBe(true);
-    expect(after.toast).toBe('⚠ 遭猎手截断！已紧急跃迁逃逸并强制静默');
+    expect(after.toast).toBe('⚠ 遭猎手截断！已紧急跃迁逃生并强制静默（曲率电容清空 · 猎手警戒 Lv.1）');
+    expect(after.logs.some((t) => t.includes('猎手警戒 Lv.1'))).toBe(true);
     await expect(page.locator('#hunterWarn')).toBeHidden();
     await expect(page.locator('#expStatusText')).toHaveText('(静默冷却)');
+    await expect(page.locator('#hudHunterState')).toContainText('警戒Lv.1');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('猎手警戒升级：截断提升警戒等级、缩短扫描间隔并显示在 HUD；追踪中在目视范围内实时更新目标', async ({
+    page,
+  }) => {
+    const errors = attachErrorCollector(page);
+    await startGame(page);
+    await completeTutorial(page);
+
+    // 平静状态：无警戒标记
+    await page.evaluate(() => {
+      const s = window.__game.state;
+      s.exposure = 0;
+      s.hunter.state = 'patrol';
+      s.hunter.huntTimer = 0;
+      s.hunter.sweeps = [];
+      s.hunter.sweepCd = 999;
+      window.__game.actions.teleport(0, 1500);
+    });
+    await expect(page.locator('#hudHunterState')).toContainText('猎手巡逻');
+    await expect(page.locator('#hudHunterState')).not.toContainText('警戒');
+
+    // 被截断 2 次后：警戒 Lv.2 → 下一次扫描间隔 14 - 2*1.2 = 11.6s
+    await page.evaluate(() => {
+      const s = window.__game.state;
+      s.interceptCount = 2;
+      s.hunter.sweepCd = 0.05;
+    });
+    await expect.poll(() => page.evaluate(() => window.__game.state.hunter.sweeps.length)).toBe(1);
+    const lv2 = await page.evaluate(() => window.__game.state.hunter.sweepCd);
+    expect(lv2).toBeGreaterThan(11.4);
+    expect(lv2).toBeLessThanOrEqual(11.6);
+    await expect(page.locator('#hudHunterState')).toContainText('警戒Lv.2');
+
+    // 警戒等级上限为 4：截断次数再多，间隔停在 14 - 4*1.2 = 9.2s（不会跌破 9s）
+    await page.evaluate(() => {
+      const s = window.__game.state;
+      s.interceptCount = 99;
+      s.hunter.sweeps = [];
+      s.hunter.sweepCd = 0.05;
+    });
+    await expect.poll(() => page.evaluate(() => window.__game.state.hunter.sweeps.length)).toBe(1);
+    const lvMax = await page.evaluate(() => window.__game.state.hunter.sweepCd);
+    expect(lvMax).toBeGreaterThan(9.0);
+    expect(lvMax).toBeLessThanOrEqual(9.2);
+    await expect(page.locator('#hudHunterState')).toContainText('警戒Lv.4');
+
+    // 追踪目标：暴露为 0 时，猎手在 1.2×目视半径（552）内仍实时跟踪飞船
+    await page.evaluate(() => {
+      const s = window.__game.state;
+      s.exposure = 0;
+      s.hunter.state = 'hunt';
+      s.hunter.huntTimer = 9;
+      s.hunter.x = s.ship.x + 540;
+      s.hunter.y = s.ship.y;
+      s.hunter.targetX = s.ship.x + 5000;
+      s.hunter.targetY = s.ship.y;
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const s = window.__game.state;
+          return s.hunter.targetX === s.ship.x && s.hunter.targetY === s.ship.y;
+        })
+      )
+      .toBe(true);
+
+    // 拉到 1.2×目视半径之外（900）且暴露为 0：只扑向最后目击点，不再实时更新目标
+    const sentinel = await page.evaluate(() => {
+      const s = window.__game.state;
+      s.hunter.x = s.ship.x + 900;
+      s.hunter.y = s.ship.y;
+      s.hunter.targetX = s.ship.x + 5000;
+      s.hunter.targetY = s.ship.y;
+      return s.ship.x + 5000;
+    });
+    await page.waitForTimeout(150);
+    const stale = await page.evaluate(() => {
+      const s = window.__game.state;
+      return {
+        targetX: s.hunter.targetX,
+        gap: Math.hypot(s.hunter.x - s.ship.x, s.hunter.y - s.ship.y),
+        hunt: s.hunter.state,
+      };
+    });
+    expect(stale.targetX).toBe(sentinel);
+    expect(stale.gap).toBeGreaterThan(600); // 0.15s 只飞了约 48，仍在目视追踪范围外
+    expect(stale.hunt).toBe('hunt');
 
     expect(errors).toEqual([]);
   });
@@ -225,7 +325,7 @@ test.describe('暗影猎手：扫描波、掩护区、诱饵与紧急跃迁', ()
     expect(decoy.targetX).toBe(decoy.shipX);
     expect(decoy.targetY).toBe(decoy.shipY);
 
-    // 猎手 235/s 飞过 600 距离约 2.5 秒后抵达诱饵（dist < 22）→ 回到巡逻
+    // 猎手 280/s 飞过 600 距离约 2.1 秒后抵达诱饵（dist < 22）→ 回到巡逻
     await expect
       .poll(() => page.evaluate(() => window.__decoyWatch.distAtPatrol), { timeout: 6000 })
       .not.toBeNull();
@@ -325,9 +425,21 @@ test.describe('暗影猎手：扫描波、掩护区、诱饵与紧急跃迁', ()
     expect(afterSilent).toMatchObject({ hunterState: 'patrol', huntTimer: 0, interceptCount: 0 });
     expect(Math.abs(afterSilent.shipX - 1560)).toBeLessThan(1); // 没有被紧急跃迁抛走
 
-    // 解除静默：仍暴露在猎手目视范围内 → 再次被发现
+    // 解除静默：仍暴露在猎手目视范围内 → 再次被发现；同时进入 6 秒传感器冷却
     await page.keyboard.press('q');
     await expect.poll(() => page.evaluate(() => window.__game.state.hunter.state)).toBe('hunt');
+    const afterExit = await page.evaluate(() => {
+      const s = window.__game.state;
+      return { silentMode: s.silentMode, silentCd: s.silentCd };
+    });
+    expect(afterExit.silentMode).toBe(false);
+    expect(afterExit.silentCd).toBeGreaterThan(5);
+    await expect(page.locator('#btnSilent')).toBeDisabled();
+    await expect(page.locator('#btnSilent')).toContainText('冷却');
+    // 冷却期间再按 Q 无法重新静默
+    await page.keyboard.press('q');
+    await expect(page.locator('#toast .inner')).toContainText('传感器冷却中');
+    expect(await page.evaluate(() => window.__game.state.silentMode)).toBe(false);
 
     // 掩护区同样切断追踪：追踪中直接跃入小行星带（540 < dSun < 620）
     await page.evaluate(() => {
@@ -341,7 +453,10 @@ test.describe('暗影猎手：扫描波、掩护区、诱饵与紧急跃迁', ()
     await expect(page.locator('#hunterWarn')).toBeHidden();
     expect(await page.evaluate(() => window.__game.state.interceptCount)).toBe(0);
 
-    // 静默状态下暴露值 60 被扫描波扫到也不会被锁定
+    // 静默状态下暴露值 60 被扫描波扫到也不会被锁定（先清掉冷却计时，避免真实等待 6 秒）
+    await page.evaluate(() => {
+      window.__game.state.silentCd = 0;
+    });
     await page.keyboard.press('q');
     await expect.poll(() => page.evaluate(() => window.__game.state.silentMode)).toBe(true);
     await page.evaluate(() => {

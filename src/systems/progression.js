@@ -5,9 +5,10 @@ import { getUniverse } from '../core/chapters.js';
 import { getPos } from '../core/geometry.js';
 import {
   HUNTER_JUMP_EXPOSURE,
-  HUNTER_SWEEP_INTERVAL,
   TUTORIAL_CALIBRATION_RADIUS,
   TUTORIAL_WARN_RADIUS,
+  getHunterAlertLevel,
+  getHunterSweepInterval,
 } from '../core/rules.js';
 import { BODIES } from '../data/index.js';
 import { AudioSys } from './audio.js';
@@ -52,7 +53,10 @@ export function checkTutorialExit(dt) {
   }
 }
 
-/** 被猎手截断：强制跃迁逃生、暴露值回落并进入静默漂流。 */
+/**
+ * 被猎手截断：强制跃迁逃生、暴露值回落并进入静默漂流。
+ * 截断不是无代价的：曲率电容清空、猎手警戒升级（扫描间隔缩短、追踪速度提高）。
+ */
 export function triggerEmergencyJump() {
   cancelPlayback();
   AudioSys.stopTx();
@@ -68,12 +72,15 @@ export function triggerEmergencyJump() {
 
   $('commPanel').classList.add('hidden');
   state.activeObj = null;
+  state.sessionBlind = false;
   state.gameState = 'explore';
   state.interceptCount += 1;
+  const alertLevel = getHunterAlertLevel(state);
   state.exposure = HUNTER_JUMP_EXPOSURE;
+  state.warpCap = 0;
   state.hunter.state = 'patrol';
   state.hunter.huntTimer = 0;
-  state.hunter.sweepCd = HUNTER_SWEEP_INTERVAL;
+  state.hunter.sweepCd = getHunterSweepInterval(state);
 
   const ang = Math.atan2(state.ship.y, state.ship.x) + 0.65;
   const rJump = getUniverse(state.universe).emergencyJumpRadius;
@@ -82,7 +89,9 @@ export function triggerEmergencyJump() {
   state.ship.vx = 0;
   state.ship.vy = 0;
   state.waypoint = null;
-  toggleSilentMode(true);
+  toggleSilentMode(true, { forced: true });
   updateJoystickVisibility();
-  showToast('⚠ 遭猎手截断！已紧急跃迁逃逸并强制静默');
+  const msg = `⚠ 遭猎手截断！已紧急跃迁逃生并强制静默（曲率电容清空 · 猎手警戒 Lv.${alertLevel}）`;
+  addLog(msg);
+  showToast(msg);
 }

@@ -65,7 +65,7 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
     await completeTutorial(page);
     await grantModule(page, 'chip'); // 用于走快捷填入，不参与本用例断言
 
-    // 暴露值每帧都会自然衰减（6.5/s），所以用逐帧峰值来测「这一下扫描加了多少」，
+    // 暴露值每帧都会自然衰减（闲置 2.5/s），所以用逐帧峰值来测「这一下扫描加了多少」，
     // 避免外部轮询的延迟把读数拉低。
     const armExposurePeak = () =>
       page.evaluate(() => {
@@ -163,6 +163,13 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
     await page.keyboard.press('q');
     await expect.poll(() => page.evaluate(() => window.__game.state.silentMode)).toBe(false);
     await expect(page.locator('#btnSilent')).not.toHaveClass(/btn-silent-on/);
+    // 解除静默后进入 6 秒传感器冷却：按钮禁用并显示倒计时，期间无法再次静默
+    await expect(page.locator('#btnSilent')).toBeDisabled();
+    await expect(page.locator('#btnSilent')).toContainText('冷却');
+    expect(await page.evaluate(() => window.__game.state.silentCd)).toBeGreaterThan(5);
+    await page.keyboard.press('q');
+    await expect(page.locator('#toast .inner')).toContainText('传感器冷却中');
+    expect(await page.evaluate(() => window.__game.state.silentMode)).toBe(false);
 
     // E 部署诱饵：进入冷却，按钮禁用并显示倒计时
     await page.keyboard.press('e');
@@ -219,6 +226,119 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
       )
       .toEqual({ cover: '', storm: false });
     await expect(page.locator('#coverWarn')).toBeHidden();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('辅助与猜错都有代价：快捷破译 +10、快捷填入 +8、选项猜错 +8，且都不授予盲听印章', async ({ page }) => {
+    const errors = attachErrorCollector(page);
+    await startGame(page);
+    await completeTutorial(page);
+    await grantModule(page, 'chip'); // 解锁二叉树 / 快捷破译 / 快捷填入
+
+    // 用逐帧峰值记录每次操作的暴露增量（避免自然衰减把读数拉低）
+    const armPeak = () =>
+      page.evaluate(() => {
+        cancelAnimationFrame(window.__peakRaf);
+        window.__peakExposure = 0;
+        const tick = () => {
+          window.__peakExposure = Math.max(window.__peakExposure, window.__game.state.exposure);
+          window.__peakRaf = requestAnimationFrame(tick);
+        };
+        tick();
+      });
+    const readPeak = () =>
+      page.evaluate(() => {
+        cancelAnimationFrame(window.__peakRaf);
+        return window.__peakExposure;
+      });
+    const resetExposure = () =>
+      page.evaluate(() => {
+        window.__game.state.exposure = 0;
+      });
+
+    // 1) 快捷破译：按钮明确标注「辅助」，直接填入答案但暴露 +10，不授盲听印章
+    await openCommById(page, 'mars');
+    await expect(page.locator('#btnQuickDecode')).toContainText('辅助');
+    await expect(page.locator('#choiceHint')).toBeVisible();
+    await expect(page.locator('#choiceHint')).toContainText('不获得盲听印章');
+    await resetExposure();
+    await armPeak();
+    await page.click('#btnQuickDecode');
+    await expect(page.locator('#decodeMsg')).toContainText('辅助破译：「DONT」');
+    await expect(page.locator('#decodeMsg')).toContainText('暴露 +10%');
+    await expect(page.locator('#phaseReply')).toBeVisible();
+    const quickPeak = await readPeak();
+    expect(quickPeak).toBeGreaterThan(9.8);
+    expect(quickPeak).toBeLessThanOrEqual(10);
+    const afterQuickDecode = await page.evaluate(() => {
+      const s = window.__game.state;
+      return {
+        blindCleared: s.blindCleared.size,
+        blindLetters: s.blindLetters.size,
+        mastered: [...s.masteredLetters].sort(),
+      };
+    });
+    expect(afterQuickDecode.blindCleared).toBe(0);
+    expect(afterQuickDecode.blindLetters).toBe(0);
+    // 教学阶段已经掌握 E；快捷破译仍会记录已掌握字母，但不授予盲听字母
+    expect(afterQuickDecode.mastered).toEqual(['D', 'E', 'N', 'O', 'T']);
+
+    // 2) 快捷填入回复：按钮标注「辅助」，首次点击暴露 +8，重复点击不重复计费
+    await expect(page.locator('#btnAutoFillTx')).toBeVisible();
+    await expect(page.locator('#btnAutoFillTx')).toContainText('辅助');
+    await resetExposure();
+    await armPeak();
+    await page.click('#btnAutoFillTx');
+    await expect(page.locator('#replyMsg')).toContainText('暴露 +8%');
+    const fillPeak = await readPeak();
+    expect(fillPeak).toBeGreaterThan(7.8);
+    expect(fillPeak).toBeLessThanOrEqual(8);
+    expect(await page.evaluate(() => window.__game.state.txLetters.join(' '))).toBe('.... . .- .-.');
+    const beforeRepeat = await page.evaluate(() => window.__game.state.exposure);
+    await page.click('#btnAutoFillTx');
+    await page.waitForTimeout(80);
+    const afterRepeat = await page.evaluate(() => window.__game.state.exposure);
+    expect(afterRepeat).toBeLessThan(beforeRepeat); // 只自然衰减，没有再次 +8
+
+    // 3) 发送回音：无论手动还是辅助填入，提交统一 +10 暴露
+    await resetExposure();
+    await armPeak();
+    await page.click('#btnSendTx');
+    await expect(page.locator('#archiveModal')).toBeVisible();
+    const sendPeak = await readPeak();
+    expect(sendPeak).toBeGreaterThan(9.8);
+    expect(sendPeak).toBeLessThanOrEqual(10);
+    await closeArchive(page);
+
+    // 4) 选项只是低难度兜底：正式探索中选错 +8 暴露；之后选对不额外计费，也不算盲听
+    await openCommById(page, 'mars');
+    await expect(page.locator('#choiceGrid')).toBeVisible();
+    await resetExposure();
+    await armPeak();
+    await page.click('#choiceGrid button[data-w="HOME"]');
+    await expect(page.locator('#decodeMsg')).toContainText('暴露 +8%');
+    const wrongPeak = await readPeak();
+    expect(wrongPeak).toBeGreaterThan(7.8);
+    expect(wrongPeak).toBeLessThanOrEqual(8);
+    await page.click('#choiceGrid button[data-w="DONT"]');
+    await expect(page.locator('#phaseReply')).toBeVisible();
+    const afterChoice = await page.evaluate(() => {
+      const s = window.__game.state;
+      return {
+        exposure: s.exposure,
+        blindCleared: s.blindCleared.size,
+        blindLetters: s.blindLetters.size,
+        silentMode: s.silentMode,
+      };
+    });
+    expect(afterChoice.exposure).toBeGreaterThan(4);
+    expect(afterChoice.exposure).toBeLessThanOrEqual(8);
+    expect(afterChoice.blindCleared).toBe(0);
+    expect(afterChoice.blindLetters).toBe(0);
+    expect(afterChoice.silentMode).toBe(false);
+    await page.click('#btnCloseComm');
+    await expect.poll(() => page.evaluate(() => window.__game.state.gameState)).toBe('explore');
 
     expect(errors).toEqual([]);
   });

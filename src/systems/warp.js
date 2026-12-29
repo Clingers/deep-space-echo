@@ -3,7 +3,7 @@ import { $, vibrate } from '../ui/dom.js';
 import { state } from '../core/store.js';
 import { getUniverse } from '../core/chapters.js';
 import { getPos } from '../core/geometry.js';
-import { addExposure, WARP_ARRIVAL_DROP, WARP_GATE_EXPOSURE } from '../core/rules.js';
+import { WARP_ARRIVAL_DROP, WARP_GATE_EXPOSURE, addExposure, getHunterSweepInterval } from '../core/rules.js';
 import { WARP_GATES } from '../data/index.js';
 import { AudioSys } from './audio.js';
 import { revealFogAt } from './fog.js';
@@ -35,6 +35,7 @@ export function warpToUniverse(targetUniv) {
   state.decodeTimer = null;
   state.splitTimer = null;
   state.activeObj = null;
+  state.sessionBlind = false;
   state.keyDown = false;
   $('copperKey').classList.remove('pressed');
   $('commLed').classList.remove('amber');
@@ -77,7 +78,8 @@ export function warpToUniverse(targetUniv) {
 
     if (cfg.remote) {
       h.active = true;
-      h.sweepCd = cfg.arrivalSweepCd;
+      // 猎手警戒等级会缩短到站后的首次扫描间隔。
+      h.sweepCd = Math.min(cfg.arrivalSweepCd, getHunterSweepInterval(state));
       revealFogAt(cfg.id, x, y, 380);
       addLog(cfg.warpLog);
       showToast(cfg.warpToast);

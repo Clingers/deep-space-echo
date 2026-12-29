@@ -3,12 +3,13 @@
 import { $, vibrate } from '../ui/dom.js';
 import { state } from '../core/store.js';
 import { MINI_SIZE, getUniverse } from '../core/chapters.js';
-import { canUseTreeAssist } from '../core/rules.js';
+import { canUseAssist } from '../core/rules.js';
 import { showToast } from '../ui/feedback.js';
 import { AudioSys } from './audio.js';
 import { startGame, restartGame, triggerSonar } from '../game.js';
 import { deployDecoy, refreshUI, syncCommPanelBounds, toggleSilentMode } from '../ui/hud.js';
 import {
+  autoFillTx,
   backspaceTx,
   checkDecode,
   clearTx,
@@ -31,7 +32,7 @@ function on(id, event, handler, options) {
 }
 
 function toggleTreeAssist() {
-  if (!canUseTreeAssist(state)) return;
+  if (!canUseAssist(state)) return;
   state.treeVisible = !state.treeVisible;
   $('treeBox').classList.toggle('hidden', !state.treeVisible);
   $('btnToggleTree').textContent = state.treeVisible ? '隐藏辅助' : '显示二叉树';
@@ -84,7 +85,7 @@ export function bindInput() {
     if (state.activeObj) playObjectLoop(state.activeObj);
   });
   on('btnQuickDecode', 'click', () => {
-    if (state.activeObj) checkDecode(state.activeObj.rx);
+    if (state.activeObj) checkDecode(state.activeObj.rx, { assist: true });
   });
   on('btnManualDecode', 'click', () => checkDecode($('manualDecodeInput').value));
   on('manualDecodeInput', 'keydown', (e) => {
@@ -92,9 +93,7 @@ export function bindInput() {
   });
 
   // ---- 通信面板：发报 ----
-  on('btnAutoFillTx', 'click', () => {
-    if (state.activeObj) fillTx(state.activeObj.txAccepted[0]);
-  });
+  on('btnAutoFillTx', 'click', () => autoFillTx());
   on('btnFillHere', 'click', () => fillTx('HERE'));
   on('btnFillOff', 'click', () => fillTx('OFF'));
   on('btnSendTx', 'click', submitTx);

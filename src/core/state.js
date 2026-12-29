@@ -57,6 +57,7 @@ export function createInitialState({ zoom = 1 } = {}) {
     discovered: new Set(),
     cleared: new Set(),
     blindCleared: new Set(),
+    blindFailed: new Set(), // 盲听中猜错过的信号 id：本局不再授予盲听印章
     masteredLetters: new Set(),
     blindLetters: new Set(),
     modules: new Set(),
@@ -83,7 +84,8 @@ export function createInitialState({ zoom = 1 } = {}) {
     starsMid: [],
     starsNear: [],
     activeObj: null,
-    blindMode: false,
+    blindMode: false, // 常驻设置：下一条信号是否盲听锁定
+    sessionBlind: false, // 当前通信会话在打开面板时锁定的盲听状态
     treeVisible: true,
     inStorm: false,
     jupiterBurstActive: false,
@@ -99,6 +101,7 @@ export function createInitialState({ zoom = 1 } = {}) {
     keyDownAt: 0,
     txCurr: '',
     txLetters: [],
+    txAutofilled: false, // 本次发报阶段是否已收取过辅助填入的暴露代价
     splitTimer: null,
     rafId: null,
     lastTs: 0,
@@ -106,6 +109,7 @@ export function createInitialState({ zoom = 1 } = {}) {
     edgeWarnCd: 0,
     exposure: 0,
     silentMode: false,
+    silentCd: 0, // 解除静默后的传感器冷却（秒）
     coverType: '',
     interceptCount: 0,
     decoy: null,

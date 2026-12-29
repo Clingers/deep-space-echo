@@ -2,23 +2,39 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../../src/core/state.js';
 import { findObject } from '../../src/data/index.js';
 import {
+  DECODE_ASSIST_EXPOSURE,
+  DECODE_FAIL_EXPOSURE,
   EXPOSURE_DANGER,
+  EXPOSURE_DECAY_IDLE,
+  EXPOSURE_DECAY_SILENT,
   EXPOSURE_HUNT,
   EXPOSURE_WARN,
+  HUNTER_ALERT_MAX,
+  HUNTER_HUNT_SPEED,
   HUNTER_JUMP_EXPOSURE,
+  HUNTER_SIGHT_TRACK_FACTOR,
   HUNTER_SWEEP_MAX_RADIUS,
+  SILENT_COOLDOWN,
   TUTORIAL_CALIBRATION_RADIUS,
+  TX_AUTOFILL_EXPOSURE,
+  TX_SUBMIT_EXPOSURE,
   WARP_ARRIVAL_DROP,
   WARP_GATE_EXPOSURE,
   acceptedDecodeWords,
   addExposure,
+  applyDecodeFailure,
   applyDecodeSuccess,
   applyReplySuccess,
+  canEarnBlindReward,
   canHunterSpotShip,
+  canUseAssist,
   canUseTreeAssist,
   exposureMultiplier,
   getEndingCopy,
   getExposureLevel,
+  getHunterAlertLevel,
+  getHunterHuntSpeed,
+  getHunterSweepInterval,
   getScanRadius,
   isDecodeAccepted,
   isReplyAccepted,
@@ -40,6 +56,19 @@ describe('暴露值规则', () => {
     expect(WARP_ARRIVAL_DROP).toBe(30);
     expect(TUTORIAL_CALIBRATION_RADIUS).toBe(280);
     expect(HUNTER_SWEEP_MAX_RADIUS).toBe(3200);
+  });
+
+  it('P0 平衡数值：低衰减、辅助与猜错有代价、静默有冷却、猎手提速', () => {
+    expect(EXPOSURE_DECAY_IDLE).toBe(2.5);
+    expect(EXPOSURE_DECAY_SILENT).toBe(9);
+    expect(DECODE_FAIL_EXPOSURE).toBe(8);
+    expect(DECODE_ASSIST_EXPOSURE).toBe(10);
+    expect(TX_SUBMIT_EXPOSURE).toBe(10);
+    expect(TX_AUTOFILL_EXPOSURE).toBe(8);
+    expect(SILENT_COOLDOWN).toBe(6);
+    expect(HUNTER_HUNT_SPEED).toBe(280);
+    expect(HUNTER_ALERT_MAX).toBe(4);
+    expect(HUNTER_SIGHT_TRACK_FACTOR).toBe(1.2);
   });
 
   it('教学阶段（tutorialDone=false）不累计暴露值', () => {
@@ -110,6 +139,38 @@ describe('猎手侦测规则', () => {
     s.coverType = 'storm';
     expect(isShipHiddenFromHunter(s)).toBe(true);
   });
+
+  it('猎手基础追踪速度高于普通推进终端速度、低于加速终端速度', () => {
+    // 与 updateMovement 一致的阻尼模型：v_term = thrust * dt * k / (1 - k)，dt = 1/60，每秒阻尼 0.28。
+    const k = Math.pow(0.28, 1 / 60);
+    const terminal = (thrust) => (thrust * (1 / 60) * k) / (1 - k);
+    expect(terminal(320)).toBeCloseTo(248.7, 1);
+    expect(terminal(580)).toBeGreaterThan(440);
+    expect(HUNTER_HUNT_SPEED).toBeGreaterThan(terminal(320));
+    expect(HUNTER_HUNT_SPEED).toBeLessThan(terminal(580));
+    // 即使警戒拉满，追踪速度仍慢于加速巡航，玩家始终可以通过加速甩开。
+    const maxAlert = fresh({ interceptCount: 99 });
+    expect(getHunterAlertLevel(maxAlert)).toBe(HUNTER_ALERT_MAX);
+    expect(getHunterHuntSpeed(maxAlert)).toBeLessThan(terminal(580));
+  });
+
+  it('猎手警戒等级：每次截断 +1（上限 4），追踪更快、扫描间隔更短', () => {
+    const calm = fresh();
+    expect(getHunterAlertLevel(calm)).toBe(0);
+    expect(getHunterHuntSpeed(calm)).toBe(280);
+    expect(getHunterSweepInterval(calm)).toBe(14);
+
+    const once = fresh({ interceptCount: 1 });
+    expect(getHunterHuntSpeed(once)).toBe(290);
+    expect(getHunterSweepInterval(once)).toBeCloseTo(12.8, 5);
+
+    const capped = fresh({ interceptCount: HUNTER_ALERT_MAX + 10 });
+    expect(getHunterHuntSpeed(capped)).toBe(280 + 10 * HUNTER_ALERT_MAX);
+    expect(getHunterSweepInterval(capped)).toBeCloseTo(9.2, 5);
+    // 负数或缺失按 0 级处理
+    expect(getHunterAlertLevel({ interceptCount: -3 })).toBe(0);
+    expect(getHunterAlertLevel({})).toBe(0);
+  });
 });
 
 describe('接收破译', () => {
@@ -166,15 +227,52 @@ describe('接收破译', () => {
     expect(s.exposure).toBe(40);
   });
 
-  it('盲听破译：额外记录金徽字母、清零暴露值并触发奖励标记', () => {
-    const s = fresh({ tutorialDone: true, exposure: 62, blindMode: true });
+  it('盲听破译：会话锁定为盲听且未猜错时，额外记录金徽字母、清零暴露值并触发奖励标记', () => {
+    const s = fresh({ tutorialDone: true, exposure: 62, sessionBlind: true });
     const obj = { id: 'mars', rx: 'DONT' };
+    expect(canEarnBlindReward(s, obj)).toBe(true);
     const reward = applyDecodeSuccess(s, obj, 'DONT');
     expect(reward).toBe(true);
     expect([...s.masteredLetters].sort()).toEqual(['D', 'N', 'O', 'T']);
     expect([...s.blindLetters].sort()).toEqual(['D', 'N', 'O', 'T']);
     expect(s.blindCleared.has('mars')).toBe(true);
     expect(s.exposure).toBe(0);
+  });
+
+  it('仅打开盲听开关（非会话锁定）或盲听中猜错过，都不授予盲听奖励', () => {
+    const obj = { id: 'mars', rx: 'DONT' };
+    const s1 = fresh({ tutorialDone: true, exposure: 40, blindMode: true });
+    expect(canEarnBlindReward(s1, obj)).toBe(false);
+    expect(applyDecodeSuccess(s1, obj, 'DONT')).toBe(false);
+    expect(s1.blindCleared.size).toBe(0);
+    expect(s1.blindLetters.size).toBe(0);
+    expect(s1.exposure).toBe(40);
+    expect([...s1.masteredLetters].sort()).toEqual(['D', 'N', 'O', 'T']);
+
+    const s2 = fresh({ tutorialDone: true, exposure: 40, sessionBlind: true });
+    applyDecodeFailure(s2, { blind: true, objId: 'mars' });
+    expect(s2.exposure).toBe(48);
+    expect(s2.blindFailed.has('mars')).toBe(true);
+    expect(canEarnBlindReward(s2, obj)).toBe(false);
+    expect(applyDecodeSuccess(s2, obj, 'DONT')).toBe(false);
+    expect(s2.blindCleared.size).toBe(0);
+    expect(s2.blindLetters.size).toBe(0);
+    expect(s2.exposure).toBe(48);
+    // 只取消猜错信号的资格，其他信号仍可正常盲听
+    expect(canEarnBlindReward(s2, { id: 'venus', rx: 'ACID' })).toBe(true);
+  });
+
+  it('破译失败代价：正式探索 +8（掩护减半），教学阶段豁免；猜错会取消该信号的盲听资格', () => {
+    const s = fresh({ tutorialDone: true, exposure: 10 });
+    expect(applyDecodeFailure(s, { blind: true, objId: 'mars' })).toBe(18);
+    expect(s.blindFailed.has('mars')).toBe(true);
+    s.coverType = 'asteroid';
+    expect(applyDecodeFailure(s)).toBe(22);
+
+    // 教学阶段：暴露值不变，但盲听资格仍会被取消
+    const t = fresh({ exposure: 10, sessionBlind: true });
+    expect(applyDecodeFailure(t, { blind: true, objId: 'mars' })).toBe(10);
+    expect(t.blindFailed.has('mars')).toBe(true);
   });
 });
 
@@ -268,5 +366,18 @@ describe('终章、声纳与辅助规则', () => {
     expect(canUseTreeAssist(s)).toBe(false);
     s.modules.add('chip');
     expect(canUseTreeAssist(s)).toBe(true);
+  });
+
+  it('辅助闸门：教学 / 芯片提供树辅助，但盲听锁定的会话一律禁用快捷破译与快捷填入', () => {
+    const s = fresh();
+    expect(canUseAssist(s)).toBe(true);
+    s.sessionBlind = true;
+    expect(canUseTreeAssist(s)).toBe(true);
+    expect(canUseAssist(s)).toBe(false);
+    s.sessionBlind = false;
+    s.tutorialDone = true;
+    expect(canUseAssist(s)).toBe(false);
+    s.modules.add('chip');
+    expect(canUseAssist(s)).toBe(true);
   });
 });

@@ -5,13 +5,14 @@ import {
   EXPOSURE_HUNT,
   EXPOSURE_WARN,
   HUNTER_CATCH_DISTANCE,
-  HUNTER_HUNT_SPEED,
   HUNTER_LOCK_TIME,
-  HUNTER_SWEEP_INTERVAL,
+  HUNTER_SIGHT_TRACK_FACTOR,
   HUNTER_SWEEP_MAX_RADIUS,
   HUNTER_SWEEP_REVEAL,
   HUNTER_SWEEP_SPEED,
   canHunterSpotShip,
+  getHunterHuntSpeed,
+  getHunterSweepInterval,
   isShipHiddenFromHunter,
 } from '../core/rules.js';
 import { AudioSys } from './audio.js';
@@ -31,12 +32,13 @@ function enterHunt(h, toastText) {
 export function updateHunter(dt) {
   if (!state.hunter.active) return;
   const h = state.hunter;
+  const universe = getUniverse(state.universe);
 
   if (h.revealTimer > 0) h.revealTimer = Math.max(0, h.revealTimer - dt);
 
   h.sweepCd -= dt;
   if (h.sweepCd <= 0) {
-    h.sweepCd = HUNTER_SWEEP_INTERVAL;
+    h.sweepCd = getHunterSweepInterval(state);
     h.revealTimer = HUNTER_SWEEP_REVEAL;
     h.sweeps.push({ x: h.x, y: h.y, r: 20, maxR: HUNTER_SWEEP_MAX_RADIUS, checked: false });
     AudioSys.playEnvMorse('D', 220, 0.14, 0.085);
@@ -52,19 +54,26 @@ export function updateHunter(dt) {
       showToast('✦ 猎手丢失了你的信号，返回巡逻');
     } else {
       h.huntTimer -= dt;
+      // 追踪目标：诱饵优先；否则暴露 ≥45（信号尾随）或猎手仍在 1.2×目视半径内保持目视时，
+      // 实时更新飞船位置。被高速甩出目视范围且暴露不足时，猎手只能扑向最后目击点。
       if (state.decoy) {
         h.targetX = state.decoy.x;
         h.targetY = state.decoy.y;
-      } else if (state.exposure >= EXPOSURE_HUNT && !state.coverType) {
-        h.targetX = state.ship.x;
-        h.targetY = state.ship.y;
+      } else {
+        const sightTrackRange = universe.hunterSightRadius * HUNTER_SIGHT_TRACK_FACTOR;
+        const gapToShip = Math.hypot(state.ship.x - h.x, state.ship.y - h.y);
+        if (state.exposure >= EXPOSURE_HUNT || gapToShip <= sightTrackRange) {
+          h.targetX = state.ship.x;
+          h.targetY = state.ship.y;
+        }
       }
       const dx = h.targetX - h.x;
       const dy = h.targetY - h.y;
       const dist = Math.hypot(dx, dy);
       if (dist > 12) {
-        h.x += (dx / dist) * HUNTER_HUNT_SPEED * dt;
-        h.y += (dy / dist) * HUNTER_HUNT_SPEED * dt;
+        const speed = getHunterHuntSpeed(state);
+        h.x += (dx / dist) * speed * dt;
+        h.y += (dy / dist) * speed * dt;
       }
       if (h.huntTimer <= 0 || dist < 22) h.state = 'patrol';
       if (!state.decoy && Math.hypot(h.x - state.ship.x, h.y - state.ship.y) < HUNTER_CATCH_DISTANCE) {
@@ -72,7 +81,6 @@ export function updateHunter(dt) {
       }
     }
   } else {
-    const universe = getUniverse(state.universe);
     const orbit = universe.hunterOrbit;
     h.orbitAngle += 0.16 * dt;
     const ease = Math.min(1, dt * 1.5);

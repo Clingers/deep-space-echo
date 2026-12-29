@@ -3,10 +3,15 @@ import { $, vibrate } from './dom.js';
 import { state } from '../core/store.js';
 import { MORSE_MAP, decodeMorse, encodeWord, prettyMorse } from '../core/morse.js';
 import {
+  DECODE_ASSIST_EXPOSURE,
+  DECODE_FAIL_EXPOSURE,
+  TX_AUTOFILL_EXPOSURE,
+  TX_SUBMIT_EXPOSURE,
   addExposure,
+  applyDecodeFailure,
   applyDecodeSuccess,
   applyReplySuccess,
-  canUseTreeAssist,
+  canUseAssist,
   getEndingCopy,
   isDecodeAccepted,
   isReplyAccepted,
@@ -14,7 +19,13 @@ import {
 } from '../core/rules.js';
 import { AudioSys } from '../systems/audio.js';
 import { addLog, showToast } from './feedback.js';
-import { applyTreeAssistVisibility, refreshUI, syncCommPanelBounds, toggleSilentMode } from './hud.js';
+import {
+  applyTreeAssistVisibility,
+  refreshUI,
+  syncBlindButton,
+  syncCommPanelBounds,
+  toggleSilentMode,
+} from './hud.js';
 import { updateJoystickVisibility } from './joystick.js';
 import { cancelPlayback, playObjectLoop, renderTree } from './morse-playback.js';
 import { openArchiveCard } from './archive.js';
@@ -27,12 +38,12 @@ function setMessage(id, text, color) {
   el.textContent = text;
 }
 
-function renderRxStrip(obj) {
+export function renderRxStrip(obj) {
   const strip = $('rxMorseStrip');
   if (!obj || !strip) return;
-  if (state.blindMode) {
+  if (state.sessionBlind) {
     strip.classList.add('blind-hidden-box');
-    strip.textContent = '🎧 盲听模式已开启 · 请纯靠听觉辨认';
+    strip.textContent = '🎧 盲听锁定 · 请纯靠听觉辨认';
   } else {
     strip.classList.remove('blind-hidden-box');
     strip.innerHTML = obj.rx
@@ -45,19 +56,39 @@ function renderRxStrip(obj) {
   }
 }
 
+/**
+ * HUD 上的盲听常驻开关：只决定「下一个信号」是否盲听锁定。
+ * 已经打开的信号在 openComm 时已锁定模式，切换开关不会改变当前信号，也不能事后补拿盲听印章。
+ */
 export function toggleBlindMode(forceVal) {
-  state.blindMode = typeof forceVal === 'boolean' ? forceVal : !state.blindMode;
-  const btn = $('btnBlindMode');
-  btn.textContent = '🎧 盲听: ' + (state.blindMode ? '开' : '关');
-  btn.classList.toggle('btn-blind-on', state.blindMode);
-  applyTreeAssistVisibility();
-  if (state.activeObj && state.gameState === 'decode') renderRxStrip(state.activeObj);
+  const want = typeof forceVal === 'boolean' ? forceVal : !state.blindMode;
+  if (want === state.blindMode) {
+    syncBlindButton();
+    return;
+  }
+  state.blindMode = want;
+  syncBlindButton();
+  const sessionOpen = Boolean(
+    state.activeObj && (state.gameState === 'decode' || state.gameState === 'reply')
+  );
+  if (sessionOpen) {
+    showToast(
+      want
+        ? '🎧 盲听只对下一个信号生效（当前信号已锁定模式）'
+        : '盲听已关闭，只对下一个信号生效（当前信号保持锁定模式）'
+    );
+  } else if (want) {
+    showToast('🎧 已开启盲听：下一个信号仅手动输入，破译成功清零暴露并获黄金印章');
+  }
 }
 
 export function openComm(obj) {
   clearTimeout(state.decodeTimer);
   state.decodeTimer = null;
   state.activeObj = obj;
+  // 盲听在打开面板的一刻锁定整段信号：之后无法通过切换开关改变本信号的模式或补领奖励。
+  state.sessionBlind = Boolean(state.blindMode);
+  state.txAutofilled = false;
   state.gameState = 'decode';
   updateJoystickVisibility();
   $('commPanel').classList.remove('hidden');
@@ -75,6 +106,9 @@ export function openComm(obj) {
   setMessage('decodeMsg', '', '');
   setMessage('replyMsg', '', '');
   $('manualDecodeInput').value = '';
+  $('blindBadge').classList.toggle('hidden', !state.sessionBlind);
+  $('choiceGrid').classList.toggle('hidden', state.sessionBlind);
+  $('choiceHint').classList.toggle('hidden', state.sessionBlind);
   applyTreeAssistVisibility();
   if (obj.masked) {
     $('maskedHint').textContent = `残缺遗言提示：${obj.masked}`;
@@ -95,19 +129,38 @@ export function openComm(obj) {
   playObjectLoop(obj);
 }
 
-export function checkDecode(raw) {
+/**
+ * 校验破译输入。
+ * - 猜错：增加 DECODE_FAIL_EXPOSURE 暴露值；盲听锁定中猜错还会永久取消该信号的盲听奖励资格。
+ * - 快捷破译（assist=true）：直接视为正确答案，但额外增加 DECODE_ASSIST_EXPOSURE 暴露值且不授予盲听奖励。
+ */
+export function checkDecode(raw, { assist = false } = {}) {
   const obj = state.activeObj;
   if (!obj) return;
-  const answer = isDecodeAccepted(obj, raw);
+  if (assist && state.sessionBlind) {
+    setMessage('decodeMsg', '🎧 盲听锁定期间无法使用快捷破译', '#fcd34d');
+    return;
+  }
+  const guess = normalizeAnswer(raw);
+  if (!guess) {
+    setMessage('decodeMsg', '请先输入破译单词', '#fcd34d');
+    return;
+  }
+  const answer = isDecodeAccepted(obj, guess);
   if (answer) {
+    if (assist) addExposure(state, DECODE_ASSIST_EXPOSURE);
     AudioSys.chord();
     vibrate([20, 30, 20]);
     const blindReward = applyDecodeSuccess(state, obj, answer);
     if (blindReward) {
-      toggleSilentMode(true);
+      toggleSilentMode(true, { forced: true });
       showToast('★ 盲听破译成功！暴露值清零，收藏卡获黄金印章');
     }
-    setMessage('decodeMsg', `✓ 破译成功：「${answer}」`, '#2dd4bf');
+    setMessage(
+      'decodeMsg',
+      assist ? `✓ 辅助破译：「${answer}」（暴露 +${DECODE_ASSIST_EXPOSURE}%）` : `✓ 破译成功：「${answer}」`,
+      '#2dd4bf'
+    );
     clearTimeout(state.decodeTimer);
     state.decodeTimer = setTimeout(() => {
       state.decodeTimer = null;
@@ -115,7 +168,15 @@ export function checkDecode(raw) {
     }, 260);
   } else {
     vibrate(40);
-    setMessage('decodeMsg', `× 「${normalizeAnswer(raw)}」不匹配，请仔细听辨节奏`, '#fcd34d');
+    const lostBlind = state.sessionBlind && !state.blindFailed.has(obj.id);
+    if (state.sessionBlind) {
+      applyDecodeFailure(state, { blind: true, objId: obj.id });
+    } else {
+      addExposure(state, DECODE_FAIL_EXPOSURE);
+    }
+    const blindNote = lostBlind ? '，盲听资格已取消' : state.sessionBlind ? '，盲听资格已失效' : '';
+    const penaltyNote = state.tutorialDone ? `（暴露 +${DECODE_FAIL_EXPOSURE}%）` : '';
+    setMessage('decodeMsg', `× 「${guess}」不匹配${blindNote}，请仔细听辨节奏${penaltyNote}`, '#fcd34d');
   }
 }
 
@@ -124,6 +185,7 @@ export function openReply(obj) {
   state.decodeTimer = null;
   cancelPlayback();
   state.gameState = 'reply';
+  state.txAutofilled = false;
   $('phaseDecode').classList.add('hidden');
   $('phaseReply').classList.remove('hidden');
   $('txTargetWord').textContent = obj.txDisplay;
@@ -133,8 +195,8 @@ export function openReply(obj) {
   setMessage('replyMsg', '', '');
   clearTx();
   $('endingRow').classList.toggle('hidden', !obj.isEnding);
-  // 与旧版一致：进入发报阶段后不再受盲听状态限制，只要二叉树辅助可用就提供快捷填入。
-  $('btnAutoFillTx').classList.toggle('hidden', Boolean(obj.isEnding) || !canUseTreeAssist(state));
+  // 快捷填入是辅助：仅在允许辅助且非盲听锁定、非终章时提供（盲听信号需要手动敲击电键）。
+  applyTreeAssistVisibility();
   syncCommPanelBounds();
 }
 
@@ -142,7 +204,7 @@ export function updateTxUI() {
   const full = state.txLetters.concat(state.txCurr ? [state.txCurr] : []).join(' ');
   $('txBuffer').textContent = full ? prettyMorse(full) : '_';
   $('txDecoded').textContent = decodeMorse(full) || '---';
-  if (state.gameState === 'reply' && canUseTreeAssist(state) && !state.blindMode) {
+  if (state.gameState === 'reply' && canUseAssist(state)) {
     renderTree(state.txCurr, false);
   }
 }
@@ -176,6 +238,21 @@ export function fillTx(word) {
   updateTxUI();
 }
 
+/**
+ * 发报阶段的「快捷填入」辅助：填入可接受回复，并在本次发报阶段首次使用时收取一次暴露代价
+ * （TX_AUTOFILL_EXPOSURE，重复点击不重复计费）。盲听锁定或终章不提供该辅助。
+ */
+export function autoFillTx() {
+  const obj = state.activeObj;
+  if (!obj || state.gameState !== 'reply' || !canUseAssist(state) || obj.isEnding) return;
+  fillTx(obj.txAccepted[0]);
+  if (!state.txAutofilled) {
+    state.txAutofilled = true;
+    addExposure(state, TX_AUTOFILL_EXPOSURE);
+    setMessage('replyMsg', `已用辅助填入（暴露 +${TX_AUTOFILL_EXPOSURE}%）`, '#fcd34d');
+  }
+}
+
 export function backspaceTx() {
   if (state.txCurr) state.txCurr = state.txCurr.slice(0, -1);
   else state.txLetters.pop();
@@ -189,7 +266,8 @@ export function txDown() {
   clearTimeout(state.splitTimer);
   state.splitTimer = null;
   if (state.silentMode) toggleSilentMode(false);
-  addExposure(state, 6);
+  // 手动敲击电键本身不再逐键增加暴露值：只在「发送回音」结算时统一计费，
+  // 避免认真手动发报反而比「快捷填入」辅助更容易暴露。
   vibrate(14);
   $('copperKey').classList.add('pressed');
   $('commLed').classList.add('amber');
@@ -240,10 +318,14 @@ export function submitTx() {
     setMessage('replyMsg', '请先敲击电键输入信号', '#fcd34d');
     return;
   }
-  addExposure(state, 10);
+  addExposure(state, TX_SUBMIT_EXPOSURE);
   if (!isReplyAccepted(obj, decoded)) {
     vibrate(40);
-    setMessage('replyMsg', `当前识别为「${decoded}」，目标为 ${obj.txDisplay}`, '#fcd34d');
+    setMessage(
+      'replyMsg',
+      `当前识别为「${decoded}」，目标为 ${obj.txDisplay}（暴露 +${TX_SUBMIT_EXPOSURE}%）`,
+      '#fcd34d'
+    );
     return;
   }
 
@@ -274,6 +356,8 @@ export function submitTx() {
   refreshUI();
   $('commPanel').classList.add('hidden');
   state.gameState = 'explore';
+  state.activeObj = null;
+  state.sessionBlind = false;
   updateJoystickVisibility();
 
   const showEnding = obj.isEnding
@@ -298,6 +382,7 @@ export function closeComm() {
   state.splitTimer = null;
   state.keyDown = false;
   state.activeObj = null;
+  state.sessionBlind = false;
   $('copperKey').classList.remove('pressed');
   $('commLed').classList.remove('amber');
   $('commPanel').classList.add('hidden');
@@ -315,7 +400,9 @@ export function resetCommUiState() {
   state.keyDown = false;
   state.txCurr = '';
   state.txLetters = [];
+  state.txAutofilled = false;
   state.activeObj = null;
+  state.sessionBlind = false;
   state.treeVisible = true;
 
   $('commPanel').classList.add('hidden');
@@ -323,7 +410,10 @@ export function resetCommUiState() {
   $('phaseReply').classList.add('hidden');
   $('endingRow').classList.add('hidden');
   $('maskedHint').classList.add('hidden');
+  $('blindBadge').classList.add('hidden');
   $('choiceGrid').innerHTML = '';
+  $('choiceGrid').classList.add('hidden');
+  $('choiceHint').classList.add('hidden');
   $('rxMorseStrip').classList.remove('blind-hidden-box');
   $('rxMorseStrip').textContent = '';
   $('manualDecodeInput').value = '';
@@ -341,9 +431,10 @@ export function resetCommUiState() {
   $('commLed').classList.remove('amber', 'cyan');
   setMessage('decodeMsg', '', '');
   setMessage('replyMsg', '', '');
-  $('btnAutoFillTx').classList.add('hidden');
 
   toggleBlindMode(false);
+  // 教学阶段默认展开辅助：把上一局盲听隐藏掉的二叉树 / 切换按钮恢复为初始外观。
+  applyTreeAssistVisibility();
   clearTx();
   updateJoystickVisibility();
 }

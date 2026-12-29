@@ -1,12 +1,5 @@
 import { test, expect } from '@playwright/test';
-import {
-  attachErrorCollector,
-  completeTutorial,
-  decodeByChoice,
-  grantModule,
-  openCommById,
-  startGame,
-} from './helpers.js';
+import { attachErrorCollector, completeTutorial, grantModule, openCommById, startGame } from './helpers.js';
 
 test.describe('重新启航回归测试', () => {
   test('终章弹窗点「重新启航」：整局状态、浮层、按钮与星空全部复位，游戏循环继续运行', async ({ page }) => {
@@ -24,18 +17,27 @@ test.describe('重新启航回归测试', () => {
     await expect.poll(() => page.evaluate(() => Boolean(window.__game.state.decoy))).toBe(true);
     await expect(page.locator('#btnDecoy')).toBeDisabled();
 
+    // 打开火星后再开启盲听：只对下一条信号生效，当前火星保持非盲听
     await openCommById(page, 'mars');
     await page.click('#btnBlindMode');
     await expect(page.locator('#btnBlindMode')).toHaveText('🎧 盲听: 开');
-    await expect(page.locator('#rxMorseStrip')).toHaveClass(/blind-hidden-box/);
-    await expect(page.locator('#treeBox')).toBeHidden();
+    await expect(page.locator('#toast .inner')).toContainText('只对下一个信号生效');
+    await expect(page.locator('#rxMorseStrip')).not.toHaveClass(/blind-hidden-box/);
+    await expect(page.locator('#choiceGrid')).toBeVisible();
+    await expect(page.locator('#btnQuickDecode')).toBeVisible();
 
-    // 开着盲听直接切到地球走真实终章流程
+    // 下一条信号地球在打开面板时锁定为盲听：无选项、无快捷填入，必须手动输入
     await openCommById(page, 'earth');
     await expect(page.locator('#commTitle')).toHaveText('09 地球（终章）');
-    await expect(page.locator('#rxMorseStrip')).toContainText('盲听模式已开启');
-    await decodeByChoice(page, 'SILENT');
+    await expect(page.locator('#rxMorseStrip')).toHaveClass(/blind-hidden-box/);
+    await expect(page.locator('#rxMorseStrip')).toContainText('盲听锁定');
+    await expect(page.locator('#choiceGrid')).toBeHidden();
+    await expect(page.locator('#blindBadge')).toBeVisible();
+    await page.fill('#manualDecodeInput', 'SILENT');
+    await page.press('#manualDecodeInput', 'Enter');
+    await expect(page.locator('#phaseReply')).toBeVisible();
     await expect(page.locator('#endingRow')).toBeVisible();
+    await expect(page.locator('#btnAutoFillTx')).toBeHidden();
     await page.click('#btnFillHere');
     await expect(page.locator('#txDecoded')).toHaveText('HERE');
     await page.click('#btnSendTx');
@@ -59,6 +61,10 @@ test.describe('重新启航回归测试', () => {
         exposure: s.exposure,
         silentMode: s.silentMode,
         blindMode: s.blindMode,
+        sessionBlind: s.sessionBlind,
+        blindFailed: s.blindFailed.size,
+        txAutofilled: s.txAutofilled,
+        silentCd: s.silentCd,
         cleared: [...s.cleared],
         modules: [...s.modules],
         mastered: [...s.masteredLetters].sort().join(''),
@@ -70,6 +76,10 @@ test.describe('重新启航回归测试', () => {
     expect(beforeRestart.tutorialDone).toBe(true);
     expect(beforeRestart.silentMode).toBe(true);
     expect(beforeRestart.blindMode).toBe(true);
+    expect(beforeRestart.sessionBlind).toBe(false); // 提交回复后已收起当前会话
+    expect(beforeRestart.blindFailed).toBe(0);
+    expect(beforeRestart.txAutofilled).toBe(false);
+    expect(beforeRestart.silentCd).toBe(0);
     expect(beforeRestart.cleared).toEqual(expect.arrayContaining(['pluto', 'earth']));
     expect(beforeRestart.modules.sort()).toEqual(['chip', 'filter']);
     expect(beforeRestart.mastered).toContain('S');
@@ -112,13 +122,17 @@ test.describe('重新启航回归测试', () => {
     }
     await expect(page.locator('#btnSilent')).not.toHaveClass(/btn-silent-on/);
     await expect(page.locator('#btnSilent')).toContainText('静默');
+    await expect(page.locator('#btnSilent')).toBeEnabled(); // 静默冷却也随重新启航清零
     await expect(page.locator('#expVal')).toHaveText('0%');
     await expect(page.locator('#expStatusText')).toHaveText('(安全)');
     await expect(page.locator('#btnBlindMode')).toHaveText('🎧 盲听: 关');
     await expect(page.locator('#btnBlindMode')).not.toHaveClass(/btn-blind-on/);
     await expect(page.locator('#rxMorseStrip')).not.toHaveClass(/blind-hidden-box/);
     await expect(page.locator('#rxMorseStrip')).toHaveText('');
+    await expect(page.locator('#blindBadge')).toBeHidden();
     await expect(page.locator('#choiceGrid button')).toHaveCount(0);
+    await expect(page.locator('#choiceGrid')).toBeHidden();
+    await expect(page.locator('#choiceHint')).toBeHidden();
     await expect(page.locator('#btnToggleTree')).toHaveText('隐藏辅助');
     await expect(page.locator('#treeBox')).not.toHaveClass(/hidden/);
     await expect(page.locator('#phaseDecode')).not.toHaveClass(/hidden/);
@@ -141,6 +155,7 @@ test.describe('重新启航回归测试', () => {
         discovered: s.discovered.size,
         cleared: s.cleared.size,
         blindCleared: s.blindCleared.size,
+        blindFailed: s.blindFailed.size,
         masteredLetters: s.masteredLetters.size,
         blindLetters: s.blindLetters.size,
         modules: s.modules.size,
@@ -159,9 +174,11 @@ test.describe('重新启航回归测试', () => {
         activeObj: s.activeObj,
         activeGate: s.activeGate,
         blindMode: s.blindMode,
+        sessionBlind: s.sessionBlind,
         treeVisible: s.treeVisible,
         exposure: s.exposure,
         silentMode: s.silentMode,
+        silentCd: s.silentCd,
         coverType: s.coverType,
         interceptCount: s.interceptCount,
         decoy: s.decoy,
@@ -177,6 +194,7 @@ test.describe('重新启航回归测试', () => {
         },
         txCurr: s.txCurr,
         txLetters: s.txLetters.length,
+        txAutofilled: s.txAutofilled,
         rafRunning: s.rafId !== null,
         stars: [s.starsFar.length, s.starsMid.length, s.starsNear.length],
       };
@@ -190,6 +208,7 @@ test.describe('重新启航回归测试', () => {
       discovered: 0,
       cleared: 0,
       blindCleared: 0,
+      blindFailed: 0,
       masteredLetters: 0,
       blindLetters: 0,
       modules: 0,
@@ -208,9 +227,11 @@ test.describe('重新启航回归测试', () => {
       activeObj: null,
       activeGate: null,
       blindMode: false,
+      sessionBlind: false,
       treeVisible: true,
       exposure: 0,
       silentMode: false,
+      silentCd: 0,
       coverType: '',
       interceptCount: 0,
       decoy: null,
@@ -226,6 +247,7 @@ test.describe('重新启航回归测试', () => {
       },
       txCurr: '',
       txLetters: 0,
+      txAutofilled: false,
       rafRunning: true,
       stars: [160, 100, 65],
     });

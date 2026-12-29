@@ -12,15 +12,54 @@ export const HUNTER_JUMP_EXPOSURE = 15; // 紧急跃迁后暴露值
 export const WARP_GATE_EXPOSURE = 12; // 穿梭门跃迁脉冲
 export const WARP_ARRIVAL_DROP = 30; // 跨星系跃迁后暴露值下降
 
-/** 猎手参数。 */
+/** 暴露值每分钟变化速率（%/s）：推进 / 加速 / 超曲率增加，闲置 / 静默衰减。 */
+export const EXPOSURE_DECAY_IDLE = 2.5;
+export const EXPOSURE_DECAY_SILENT = 9;
+export const EXPOSURE_THRUST_RATE = 4.5;
+export const EXPOSURE_BOOST_RATE = 14;
+export const EXPOSURE_HYPER_RATE = 22;
+
+/** 破译与发报的暴露代价（%）。辅助功能不是免费午餐：快捷操作比手动操作更容易暴露。 */
+export const DECODE_FAIL_EXPOSURE = 8;
+export const DECODE_ASSIST_EXPOSURE = 10;
+export const TX_SUBMIT_EXPOSURE = 10;
+export const TX_AUTOFILL_EXPOSURE = 8;
+
+/** 静默退出后的传感器冷却（秒）：期间无法再次进入静默，避免把静默当成零成本开关。 */
+export const SILENT_COOLDOWN = 6;
+
+/** 猎手基础参数。 */
 export const HUNTER_SWEEP_INTERVAL = 14;
 export const HUNTER_SWEEP_REVEAL = 2.8;
 export const HUNTER_SWEEP_SPEED = 520;
 export const HUNTER_SWEEP_MAX_RADIUS = 3200;
-export const HUNTER_HUNT_SPEED = 235;
+export const HUNTER_HUNT_SPEED = 280; // 略快于普通巡航（终端约 249），慢于加速（约 451）与超曲率（约 979）
 export const HUNTER_LOCK_TIME = 11;
 export const HUNTER_DECOY_TIME = 9;
 export const HUNTER_CATCH_DISTANCE = 38;
+/** 目视追踪时，猎手在 1.2 × 目视半径内可持续更新目标位置（超出后只在暴露 ≥45 时尾随）。 */
+export const HUNTER_SIGHT_TRACK_FACTOR = 1.2;
+
+/** 猎手警戒等级：每次被截断升 1 级（上限 4 级），扫描波更密、追踪更快。 */
+export const HUNTER_ALERT_MAX = 4;
+export const HUNTER_ALERT_SPEED_STEP = 10;
+export const HUNTER_ALERT_SWEEP_STEP = 1.2;
+export const HUNTER_SWEEP_MIN_INTERVAL = 9;
+
+export function getHunterAlertLevel(state) {
+  return Math.min(HUNTER_ALERT_MAX, Math.max(0, state.interceptCount || 0));
+}
+
+export function getHunterSweepInterval(state) {
+  return Math.max(
+    HUNTER_SWEEP_MIN_INTERVAL,
+    HUNTER_SWEEP_INTERVAL - HUNTER_ALERT_SWEEP_STEP * getHunterAlertLevel(state)
+  );
+}
+
+export function getHunterHuntSpeed(state) {
+  return HUNTER_HUNT_SPEED + HUNTER_ALERT_SPEED_STEP * getHunterAlertLevel(state);
+}
 
 /** 静默或掩护区会屏蔽猎手：扫描波不锁定、追踪被切断。 */
 export function isShipHiddenFromHunter(state) {
@@ -77,17 +116,35 @@ export function isDecodeAccepted(obj, raw) {
 }
 
 /**
- * 破译成功后的进度结算：记录已掌握字母 / 盲听字母；盲听模式额外清零暴露并标记金徽。
- * 返回是否触发了盲听奖励（界面据此播放提示）。
+ * 本次破译是否还能获得盲听奖励：整段信号在打开面板时就必须是盲听锁定（sessionBlind），
+ * 并且没有在盲听中猜错过（blindFailed）。
+ */
+export function canEarnBlindReward(state, obj) {
+  return Boolean(state.sessionBlind && obj && !state.blindFailed.has(obj.id));
+}
+
+/**
+ * 破译猜错的代价：增加暴露值；盲听中猜错还会永久取消该信号的盲听奖励资格。
+ * 教学阶段由 addExposure 自身豁免暴露惩罚。
+ */
+export function applyDecodeFailure(state, { blind = false, objId = null } = {}) {
+  if (blind && objId) state.blindFailed.add(objId);
+  return addExposure(state, DECODE_FAIL_EXPOSURE);
+}
+
+/**
+ * 破译成功后的进度结算：记录已掌握字母；只有满足盲听奖励条件时，才额外记录盲听字母、
+ * 清零暴露并标记黄金印章。返回是否触发了盲听奖励（界面据此播放提示）。
  */
 export function applyDecodeSuccess(state, obj, answer) {
+  const reward = canEarnBlindReward(state, obj);
   for (const ch of answer) {
     if (MORSE_MAP[ch]) {
       state.masteredLetters.add(ch);
-      if (state.blindMode) state.blindLetters.add(ch);
+      if (reward) state.blindLetters.add(ch);
     }
   }
-  if (state.blindMode) {
+  if (reward) {
     state.blindCleared.add(obj.id);
     state.exposure = 0;
     return true;
@@ -163,6 +220,11 @@ export function getScanRadius(state) {
 /** 正式探索默认关闭二叉树辅助，除非已回收自动解码芯片。 */
 export function canUseTreeAssist(state) {
   return !state.tutorialDone || state.modules.has('chip');
+}
+
+/** 二叉树 / 快捷填入 / 快捷破译等辅助是否可用：需要树辅助权限，且当前信号不是盲听锁定。 */
+export function canUseAssist(state) {
+  return canUseTreeAssist(state) && !state.sessionBlind;
 }
 
 /** HUD 暴露值档位（颜色 + 文案）。 */

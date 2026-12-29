@@ -2,7 +2,13 @@
 import { $, isMobileView, vibrate } from './dom.js';
 import { state } from '../core/store.js';
 import { getHudConfig, getProgress, getGalaxyProgress } from '../core/chapters.js';
-import { getExposureLevel, canUseTreeAssist } from '../core/rules.js';
+import {
+  SILENT_COOLDOWN,
+  canUseAssist,
+  canUseTreeAssist,
+  getExposureLevel,
+  getHunterAlertLevel,
+} from '../core/rules.js';
 import { showToast } from './feedback.js';
 import { AudioSys } from '../systems/audio.js';
 import { updateJoystickVisibility } from './joystick.js';
@@ -66,8 +72,43 @@ export function refreshUI() {
   syncCommPanelBounds();
 }
 
-// 诱饵按钮的文案只在冷却秒数变化时写 DOM，避免每帧重建 innerHTML。
+// 诱饵 / 静默按钮的文案只在冷却秒数或状态变化时写 DOM，避免每帧重建 innerHTML。
 let decoyButtonKey = '';
+let silentButtonKey = '';
+
+/** 同步右下角静默按钮：静默中 / 冷却倒计时（禁用） / 可用。 */
+export function syncSilentButton() {
+  const btn = $('btnSilent');
+  if (!btn) return;
+  const cd = Math.ceil(state.silentCd);
+  const key = state.silentMode ? 'silent' : cd > 0 ? `cd:${cd}` : 'ready';
+  if (key === silentButtonKey) return;
+  silentButtonKey = key;
+  if (state.silentMode) {
+    btn.classList.add('btn-silent-on');
+    btn.disabled = false;
+    btn.innerHTML = '☾ 静默中<span class="kb-hint"> (Q解除)</span>';
+  } else if (cd > 0) {
+    btn.classList.remove('btn-silent-on');
+    btn.disabled = true;
+    btn.textContent = `☾ 冷却 ${cd}s`;
+  } else {
+    btn.classList.remove('btn-silent-on');
+    btn.disabled = false;
+    btn.innerHTML = '☾ 静默<span class="kb-hint"> (Q)</span>';
+  }
+}
+
+/** 同步 HUD 上的盲听常驻开关（只影响下一个信号，不改变已打开信号的模式）。 */
+export function syncBlindButton() {
+  const btn = $('btnBlindMode');
+  if (!btn) return;
+  btn.textContent = '🎧 盲听: ' + (state.blindMode ? '开' : '关');
+  btn.classList.toggle('btn-blind-on', state.blindMode);
+  btn.title = state.blindMode
+    ? '盲听已开启：下一个信号将隐藏明文与选项，只能手动输入；成功清零暴露并获黄金印章'
+    : '开启后，下一个信号将隐藏明文与选项，只能手动输入；盲听成功清零暴露并获黄金印章';
+}
 
 /** 每帧刷新暴露值条、猎手状态与诱饵冷却（轻量 DOM 写入）。 */
 export function updateExposureUI() {
@@ -85,10 +126,13 @@ export function updateExposureUI() {
       hTag.textContent = '猎手追踪中!';
       hTag.className = 'tag tag-red mono';
     } else {
-      hTag.textContent = `猎手巡逻 (${Math.ceil(state.hunter.sweepCd)}s)`;
+      const alertLv = getHunterAlertLevel(state);
+      hTag.textContent =
+        `猎手巡逻 (${Math.ceil(state.hunter.sweepCd)}s)` + (alertLv > 0 ? ` · 警戒Lv.${alertLv}` : '');
       hTag.className = 'tag tag-muted mono';
     }
   }
+  syncSilentButton();
   $('vignette').classList.toggle('danger', state.hunter.state === 'hunt');
   $('hunterWarn').classList.toggle('hidden', state.hunter.state !== 'hunt');
 
@@ -107,18 +151,33 @@ export function updateExposureUI() {
   }
 }
 
-export function toggleSilentMode(forceVal) {
-  state.silentMode = typeof forceVal === 'boolean' ? forceVal : !state.silentMode;
-  const btn = $('btnSilent');
-  if (state.silentMode) {
+/**
+ * 切换静默模式。解除静默会进入传感器冷却（SILENT_COOLDOWN 秒），期间无法再次静默；
+ * 猎手截断 / 盲听奖励等强制静默传 { forced: true } 可绕过冷却（但之后解除仍会重新进入冷却）。
+ * 返回切换后的 silentMode。
+ */
+export function toggleSilentMode(forceVal, { forced = false } = {}) {
+  const want = typeof forceVal === 'boolean' ? forceVal : !state.silentMode;
+  if (want === state.silentMode) {
+    syncSilentButton();
+    return state.silentMode;
+  }
+  if (want) {
+    if (!forced && state.silentCd > 0) {
+      showToast(`☾ 传感器冷却中：还需 ${Math.ceil(state.silentCd)} 秒才能再次静默`);
+      syncSilentButton();
+      return false;
+    }
+    state.silentMode = true;
     state.waypoint = null;
-    btn.classList.add('btn-silent-on');
-    btn.innerHTML = '☾ 静默中<span class="kb-hint"> (Q解除)</span>';
     showToast('已进入静默漂流：暴露值快速降温');
   } else {
-    btn.classList.remove('btn-silent-on');
-    btn.innerHTML = '☾ 静默<span class="kb-hint"> (Q)</span>';
+    state.silentMode = false;
+    state.silentCd = SILENT_COOLDOWN;
+    showToast(`已解除静默：传感器冷却 ${SILENT_COOLDOWN} 秒`);
   }
+  syncSilentButton();
+  return state.silentMode;
 }
 
 export function deployDecoy() {
@@ -136,15 +195,18 @@ export function deployDecoy() {
   showToast('◈ 已抛射假信标！猎手正转向诱饵坐标');
 }
 
-/** 通信面板里的莫尔斯二叉树辅助与"快捷填入"按钮的显隐规则。 */
+/**
+ * 通信面板里的辅助（二叉树 / 快捷破译 / 快捷填入）显隐规则：
+ * 需要树辅助权限（教学阶段或已回收芯片），且当前信号不是盲听锁定。
+ * 盲听锁定期间隐藏全部辅助、不显示「需要芯片」提示（由盲听徽标说明原因）。
+ */
 export function applyTreeAssistVisibility() {
-  const allowed = canUseTreeAssist(state);
-  if (!allowed || state.blindMode) {
-    state.treeVisible = false;
+  const allowed = canUseAssist(state);
+  if (!allowed) {
     $('treeBox').classList.add('hidden');
-    $('treeLockedHint').classList.toggle('hidden', state.blindMode || allowed);
+    $('treeLockedHint').classList.toggle('hidden', state.sessionBlind || canUseTreeAssist(state));
     $('btnToggleTree').classList.add('hidden');
-    $('btnQuickDecode').classList.toggle('hidden', !allowed || state.blindMode);
+    $('btnQuickDecode').classList.add('hidden');
     $('btnAutoFillTx').classList.add('hidden');
   } else {
     $('treeLockedHint').classList.add('hidden');
@@ -152,13 +214,15 @@ export function applyTreeAssistVisibility() {
     $('treeBox').classList.toggle('hidden', !state.treeVisible);
     $('btnToggleTree').textContent = state.treeVisible ? '隐藏辅助' : '显示二叉树';
     $('btnQuickDecode').classList.remove('hidden');
-    if (state.activeObj && !state.activeObj.isEnding) $('btnAutoFillTx').classList.remove('hidden');
+    const showAutofill = Boolean(state.activeObj && !state.activeObj.isEnding && state.gameState === 'reply');
+    $('btnAutoFillTx').classList.toggle('hidden', !showAutofill);
   }
 }
 
 /** 重新启航时清空 HUD 的瞬态显示与按钮缓存（状态本身由 resetGameState 负责）。 */
 export function resetHudUiState() {
   decoyButtonKey = '';
+  silentButtonKey = '';
   const decoy = $('btnDecoy');
   decoy.disabled = false;
   decoy.innerHTML = '◈ 诱饵<span class="kb-hint"> (E)</span>';

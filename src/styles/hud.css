@@ -189,9 +189,15 @@
 .minimap-actions {
   display: flex;
   gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 190px;
 }
 .btn-mute {
   color: #2dd4bf;
+}
+#btnBlindMode.btn-blind-on {
+  color: #fcd34d;
 }
 
 /* 顶部警告条 */
