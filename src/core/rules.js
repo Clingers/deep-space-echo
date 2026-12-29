@@ -22,6 +22,20 @@ export const HUNTER_LOCK_TIME = 11;
 export const HUNTER_DECOY_TIME = 9;
 export const HUNTER_CATCH_DISTANCE = 38;
 
+/** 静默或掩护区会屏蔽猎手：扫描波不锁定、追踪被切断。 */
+export function isShipHiddenFromHunter(state) {
+  return Boolean(state.silentMode || state.coverType);
+}
+
+/**
+ * 巡逻猎手的目视侦测：飞船未静默、不在掩护区、没有诱饵干扰，且进入目视半径即被发现。
+ * 与暴露值无关——只要没有静默又和猎手处在同一片空域，巡逻猎手就会注意到你。
+ */
+export function canHunterSpotShip(state, hunter, sightRadius) {
+  if (state.decoy || isShipHiddenFromHunter(state)) return false;
+  return Math.hypot(hunter.x - state.ship.x, hunter.y - state.ship.y) < sightRadius;
+}
+
 /** 新手校准区（冥王星周围）半径。 */
 export const TUTORIAL_CALIBRATION_RADIUS = 280;
 export const TUTORIAL_WARN_RADIUS = 220;

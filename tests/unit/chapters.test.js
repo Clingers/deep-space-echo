@@ -28,6 +28,8 @@ describe('章节（星系）配置', () => {
       expect(u.spawn.y).toBeGreaterThan(0);
       expect(u.hunterSpawn).toBeTruthy();
       expect(u.hunterOrbit).toBeGreaterThan(0);
+      expect(u.hunterSightRadius).toBeGreaterThan(0);
+      expect(u.hunterSightRadius).toBeLessThan(u.hunterOrbit);
       expect(u.warpOverlayText).toBeTruthy();
       expect(u.warpToast).toBeTruthy();
       expect(u.progressLabel).toBeTruthy();
@@ -63,6 +65,14 @@ describe('章节（星系）配置', () => {
     expect(UNIVERSES.solar.mapRadius).toBe(2900);
     expect(UNIVERSES.m31.emergencyJumpRadius).toBe(1020);
     expect(UNIVERSES.m51.spawn).toEqual({ x: 0, y: 920 });
+  });
+
+  it('猎手目视半径：太阳系 460（小于出生点到巡逻轨道的 540），河外星系 300', () => {
+    expect(UNIVERSES.solar.hunterSightRadius).toBe(460);
+    expect(UNIVERSES.solar.spawn.y - UNIVERSES.solar.hunterOrbit).toBe(540);
+    expect(UNIVERSES.solar.hunterSightRadius).toBeLessThan(540);
+    expect(UNIVERSES.m31.hunterSightRadius).toBe(300);
+    expect(UNIVERSES.m51.hunterSightRadius).toBe(300);
   });
 
   it('getUniverse 对未知 id 回退到太阳系', () => {

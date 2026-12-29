@@ -1,4 +1,4 @@
-// 暗影猎手 AI：巡逻、扫描波、追踪、诱饵与截断判定。
+// 暗影猎手 AI：巡逻、近距目视侦测、扫描波、追踪、诱饵与截断判定。
 import { state } from '../core/store.js';
 import { getUniverse } from '../core/chapters.js';
 import {
@@ -11,11 +11,22 @@ import {
   HUNTER_SWEEP_MAX_RADIUS,
   HUNTER_SWEEP_REVEAL,
   HUNTER_SWEEP_SPEED,
+  canHunterSpotShip,
+  isShipHiddenFromHunter,
 } from '../core/rules.js';
 import { AudioSys } from './audio.js';
 import { vibrate } from '../ui/dom.js';
 import { showToast } from '../ui/feedback.js';
 import { triggerEmergencyJump } from './progression.js';
+
+function enterHunt(h, toastText) {
+  h.state = 'hunt';
+  h.targetX = state.ship.x;
+  h.targetY = state.ship.y;
+  h.huntTimer = HUNTER_LOCK_TIME;
+  AudioSys.hunterAlarm(true);
+  showToast(toastText);
+}
 
 export function updateHunter(dt) {
   if (!state.hunter.active) return;
@@ -34,31 +45,43 @@ export function updateHunter(dt) {
   }
 
   if (h.state === 'hunt') {
-    h.huntTimer -= dt;
-    if (state.decoy) {
-      h.targetX = state.decoy.x;
-      h.targetY = state.decoy.y;
-    } else if (state.exposure >= EXPOSURE_HUNT && !state.coverType) {
-      h.targetX = state.ship.x;
-      h.targetY = state.ship.y;
-    }
-    const dx = h.targetX - h.x;
-    const dy = h.targetY - h.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist > 12) {
-      h.x += (dx / dist) * HUNTER_HUNT_SPEED * dt;
-      h.y += (dy / dist) * HUNTER_HUNT_SPEED * dt;
-    }
-    if (h.huntTimer <= 0 || dist < 22) h.state = 'patrol';
-    if (!state.decoy && Math.hypot(h.x - state.ship.x, h.y - state.ship.y) < HUNTER_CATCH_DISTANCE) {
-      triggerEmergencyJump();
+    // 静默或进入掩护区会立即切断锁定（诱饵在场时猎手继续追诱饵）。
+    if (!state.decoy && isShipHiddenFromHunter(state)) {
+      h.state = 'patrol';
+      h.huntTimer = 0;
+      showToast('✦ 猎手丢失了你的信号，返回巡逻');
+    } else {
+      h.huntTimer -= dt;
+      if (state.decoy) {
+        h.targetX = state.decoy.x;
+        h.targetY = state.decoy.y;
+      } else if (state.exposure >= EXPOSURE_HUNT && !state.coverType) {
+        h.targetX = state.ship.x;
+        h.targetY = state.ship.y;
+      }
+      const dx = h.targetX - h.x;
+      const dy = h.targetY - h.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 12) {
+        h.x += (dx / dist) * HUNTER_HUNT_SPEED * dt;
+        h.y += (dy / dist) * HUNTER_HUNT_SPEED * dt;
+      }
+      if (h.huntTimer <= 0 || dist < 22) h.state = 'patrol';
+      if (!state.decoy && Math.hypot(h.x - state.ship.x, h.y - state.ship.y) < HUNTER_CATCH_DISTANCE) {
+        triggerEmergencyJump();
+      }
     }
   } else {
+    const universe = getUniverse(state.universe);
+    const orbit = universe.hunterOrbit;
     h.orbitAngle += 0.16 * dt;
-    const orbit = getUniverse(state.universe).hunterOrbit;
     const ease = Math.min(1, dt * 1.5);
     h.x += (Math.cos(h.orbitAngle) * orbit - h.x) * ease;
     h.y += (Math.sin(h.orbitAngle) * orbit - h.y) * ease;
+    // 目视侦测：未静默、不在掩护区且无诱饵时，飞船进入目视半径即被巡逻猎手发现。
+    if (canHunterSpotShip(state, h, universe.hunterSightRadius)) {
+      enterHunt(h, '⚠ 被猎手发现！快静默或躲入掩护区');
+    }
   }
 
   for (let i = h.sweeps.length - 1; i >= 0; i--) {
@@ -69,13 +92,8 @@ export function updateHunter(dt) {
       Math.abs(Math.hypot(state.ship.x - sweep.x, state.ship.y - sweep.y) - sweep.r) < 28
     ) {
       sweep.checked = true;
-      if (!state.coverType && state.exposure >= EXPOSURE_WARN) {
-        h.state = 'hunt';
-        h.targetX = state.ship.x;
-        h.targetY = state.ship.y;
-        h.huntTimer = HUNTER_LOCK_TIME;
-        AudioSys.hunterAlarm(true);
-        showToast('⚠ 被猎手扫描波锁定！快静默或躲入掩护区');
+      if (!isShipHiddenFromHunter(state) && state.exposure >= EXPOSURE_WARN) {
+        enterHunt(h, '⚠ 被猎手扫描波锁定！快静默或躲入掩护区');
       } else {
         showToast('✦ 已安全规避猎手扫描波');
       }

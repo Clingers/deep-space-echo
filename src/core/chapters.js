@@ -15,6 +15,8 @@ export const UNIVERSES = {
     spawn: { x: 0, y: 1720 },
     hunterSpawn: { x: -1150, y: -900 },
     hunterOrbit: 1180,
+    // 巡逻猎手的目视侦测半径（世界单位）：小于冥王星出生点到巡逻轨道的最近距离 540，出生点不会被立刻发现。
+    hunterSightRadius: 460,
     emergencyJumpRadius: 1580,
     belt: { inner: 540, outer: 620 },
     background: '#04070f',
@@ -58,6 +60,8 @@ export const UNIVERSES = {
     spawn: { x: 0, y: 920 },
     hunterSpawn: { x: -760, y: -480 },
     hunterOrbit: 760,
+    // 河外星系的可活动范围约为太阳系一半，目视半径按比例收窄。
+    hunterSightRadius: 300,
     emergencyJumpRadius: 1020,
     arrivalSweepCd: 13,
     background: '#070414',
@@ -104,6 +108,7 @@ export const UNIVERSES = {
     spawn: { x: 0, y: 920 },
     hunterSpawn: { x: -760, y: -480 },
     hunterOrbit: 760,
+    hunterSightRadius: 300,
     emergencyJumpRadius: 1020,
     arrivalSweepCd: 13,
     background: '#120311',

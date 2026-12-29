@@ -197,7 +197,8 @@ export function bindInput() {
     const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     state.keys[e.code] = true;
-    if (e.code === 'KeyQ' && state.gameState === 'explore' && !e.repeat) {
+    // 破译 / 发报面板打开时也允许 Q 静默：猎手巡逻经过时玩家必须能第一时间隐蔽。
+    if (e.code === 'KeyQ' && state.gameState !== 'menu' && !e.repeat) {
       toggleSilentMode();
     } else if (e.code === 'KeyE' && state.gameState === 'explore' && !e.repeat) {
       deployDecoy();

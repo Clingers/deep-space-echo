@@ -9,7 +9,7 @@
 | 代码组织        | 单文件 2,786 行，HTML/CSS/JS 混在一起      | `index.html` + `src/` 下 30+ 个 ES 模块，按数据/规则/系统/界面分层 |
 | 构建            | 无                                         | Vite 8（`npm run build` 产出 `dist/`，相对路径，可静态托管）       |
 | 代码规范        | 无                                         | ESLint 10（flat config）+ Prettier 3 + `.editorconfig`             |
-| 自动化测试      | 无                                         | Vitest 单元测试 53 条 + Playwright E2E 24 条                       |
+| 自动化测试      | 无                                         | Vitest 单元测试 56 条 + Playwright E2E 25 条                       |
 | 章节扩展        | M31 / M51 逻辑复制粘贴，改数值要改多处     | `src/core/chapters.js` 配置化 + `rules.js` 集中数值                |
 | 移动端 / 响应式 | 有基础媒体查询，但窄屏 HUD 与小地图重叠    | 补齐 `responsive.css`，6 种视口有布局断言                          |
 | 可访问性        | 视口禁用缩放、输入框无标签、图鉴槽是 `div` | 允许缩放、`label` 关联、槽位改 `button`、对话框语义与 `aria-live`  |
@@ -34,6 +34,7 @@
 13. **收藏夹 / 档案卡按钮的 hover 样式**：修复 `.btn-cyan / .btn-amber / .btn-red` 的 hover 渐变被基础规则覆盖的问题。
 14. **favicon**：新增 `public/favicon.svg`，消除开发与生产环境的 `/favicon.ico` 404 控制台报错。
 15. **返回灯 / 结局自动填入条件**：`openReply` 中地球终章（`isEnding`）或没有树辅助时自动填入按钮隐藏，与原版逻辑一致并已加测试锁定。
+16. **巡逻猎手近距目视侦测**：原版猎手在巡逻状态只靠 14 秒一次的扫描波锁定，即使与未静默的飞船同屏（甚至贴脸）也不会发现。现在巡逻猎手与飞船距离小于目视半径（`chapters.js` 的 `hunterSightRadius`：太阳系 460、M31 / M51 300 世界单位，太阳系出生点距巡逻轨道最近 540，不会一开局就被发现）且飞船未静默、不在掩护区、无诱饵干扰时，会立即进入追踪（与暴露值无关，暴露值 0 也会被发现）。同时把隐蔽规则统一为「静默或掩护区 = 屏蔽扫描波锁定 + 立即切断追踪（诱饵在场时猎手仍追诱饵）」，因此提示语「快静默或躲入掩护区」在静止状态下也真实有效；`Q` 静默键在破译 / 发报面板打开时也可用，避免通信中被猎手发现却无法第一时间隐蔽。
 
 > 除以上条目外，数值、文案、对象数据、流程与原始文件保持一致。原始文件保留在 `game/code_artifact_2.html` 与 `game/legacy/code_artifact_2.html`（内容相同，SHA256 一致）。
 
@@ -46,7 +47,7 @@
 - [x] 摩尔斯：表完整性、编码往返、二叉树路径、启停时长（`tests/unit/morse.test.js`）。
 - [x] 教学流程：手动输入、快捷填入、档案卡、图鉴、盲听金章、校准区内外、矮屏输入。
 - [x] 正式探索：四个探测器模块的获取与效果、静默、诱饵、掩体、超曲率、穿梭门。
-- [x] 猎手：扫描波、锁定、追踪、截断与紧急跃迁、掩体规避、诱饵引开、诱饵到期。
+- [x] 猎手：近距目视侦测（暴露值 0）、静默 / 掩护切断追踪、扫描波、锁定、追踪、截断与紧急跃迁、掩体规避、诱饵引开、诱饵到期。
 - [x] 终章：HERE / OFF 两个结局、档案卡衔接、弹窗内重新启航。
 - [x] 跨星系：M31 解锁 → 跃迁 → 四个遗迹 → 返航 → M51 解锁 → 跃迁 → 返回；跃迁中止通信。
 - [x] 布局：1440×900、1280×720、1024×768、900×600、390×844、900×480 无重叠、不溢出。
@@ -63,12 +64,12 @@
 | ------------ | ----------------------------- | ---------------------------------------------------------------------------------------------------- |
 | 代码规范     | `npm run lint`                | 通过，0 error / 0 warning                                                                            |
 | 格式         | `npm run format:check`        | 通过（`code_artifact_2.html` 与 `legacy/` 已加入 `.prettierignore`）                                 |
-| 单元测试     | `npm run test`                | 5 个文件，53 条全部通过（约 1 秒）                                                                   |
-| 生产构建     | `npm run build`               | 通过：39 modules，`dist/index.html` 14.54 kB，CSS 23.91 kB，JS 85.25 kB（sourcemap 240 kB）          |
-| 端到端测试   | `npm run test:e2e`            | 7 个文件，24 条全部通过（约 2.3 分钟，Chrome stable，1440×900 基准）                                 |
+| 单元测试     | `npm run test`                | 5 个文件，56 条全部通过（约 1 秒）                                                                   |
+| 生产构建     | `npm run build`               | 通过：39 modules，`dist/index.html` 14.54 kB，CSS 23.91 kB，JS 85.72 kB（sourcemap 243 kB）          |
+| 端到端测试   | `npm run test:e2e`            | 7 个文件，25 条全部通过（约 1.6 分钟，Chrome stable，1440×900 基准）                                 |
 | 生产构建冒烟 | `vite preview` + 临时脚本     | 真实菜单 → 教学扫描 → 破译 → 发报 → 档案卡 → 图鉴流程：`problems: []`，`window.__game === undefined` |
 | 视觉对照     | 截图 `game-smoke/final/*.png` | 启动卡、破译、发报、档案卡、图鉴、终章后界面与原版基线风格一致，无错位                               |
-| GitHub CI    | GitHub Actions `CI` 工作流    | 通过（Ubuntu + Node 24 + 预装 Chrome）：lint、format:check、53 条单测、build、24 条 E2E 全部通过     |
+| GitHub CI    | GitHub Actions `CI` 工作流    | 通过（Ubuntu + Node 24 + 预装 Chrome）：lint、format:check、56 条单测、build、25 条 E2E 全部通过     |
 
 > 仓库已托管在 GitHub：<https://github.com/Clingers/deep-space-echo>（`main` 分支，`origin` 已配置，提交身份 `clingers <1632701648@qq.com>`）。`.gitattributes` 统一 LF 换行，避免 Windows 检出时 CRLF 影响 `format:check`。
 

@@ -14,6 +14,7 @@ import {
   addExposure,
   applyDecodeSuccess,
   applyReplySuccess,
+  canHunterSpotShip,
   canUseTreeAssist,
   exposureMultiplier,
   getEndingCopy,
@@ -21,6 +22,7 @@ import {
   getScanRadius,
   isDecodeAccepted,
   isReplyAccepted,
+  isShipHiddenFromHunter,
   normalizeAnswer,
 } from '../../src/core/rules.js';
 
@@ -75,6 +77,38 @@ describe('暴露值规则', () => {
     expect(getExposureLevel(69)).toMatchObject({ label: '(易暴露)' });
     expect(getExposureLevel(70)).toMatchObject({ color: '#ef4444', label: '(高危)' });
     expect(getExposureLevel(100)).toMatchObject({ label: '(高危)' });
+  });
+});
+
+describe('猎手侦测规则', () => {
+  it('目视侦测：未静默、不在掩护区、无诱饵且严格进入半径才成立（与暴露值无关）', () => {
+    const s = fresh({ tutorialDone: true, exposure: 0 });
+    s.ship.x = 0;
+    s.ship.y = 0;
+    const hunter = { x: 100, y: 0 };
+
+    expect(canHunterSpotShip(s, hunter, 460)).toBe(true);
+    expect(canHunterSpotShip(s, { x: 460, y: 0 }, 460)).toBe(false);
+    expect(canHunterSpotShip(s, { x: 459, y: 0 }, 460)).toBe(true);
+
+    s.silentMode = true;
+    expect(canHunterSpotShip(s, hunter, 460)).toBe(false);
+    s.silentMode = false;
+    s.coverType = 'asteroid';
+    expect(canHunterSpotShip(s, hunter, 460)).toBe(false);
+    s.coverType = '';
+    s.decoy = { x: 0, y: 0, life: 5 };
+    expect(canHunterSpotShip(s, hunter, 460)).toBe(false);
+  });
+
+  it('静默或掩护区视为隐蔽：屏蔽扫描波锁定并切断猎手追踪', () => {
+    const s = fresh({ tutorialDone: true });
+    expect(isShipHiddenFromHunter(s)).toBe(false);
+    s.silentMode = true;
+    expect(isShipHiddenFromHunter(s)).toBe(true);
+    s.silentMode = false;
+    s.coverType = 'storm';
+    expect(isShipHiddenFromHunter(s)).toBe(true);
   });
 });
 

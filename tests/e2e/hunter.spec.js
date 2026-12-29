@@ -252,4 +252,110 @@ test.describe('暗影猎手：扫描波、掩护区、诱饵与紧急跃迁', ()
 
     expect(errors).toEqual([]);
   });
+
+  test('巡逻猎手目视发现未静默飞船：暴露值 0 也会被发现，静默 / 掩护可切断追踪', async ({ page }) => {
+    const errors = attachErrorCollector(page);
+    await startGame(page);
+    await completeTutorial(page);
+
+    // 把猎手放在太阳系巡逻轨道的 0 弧度处 (1180, 0)，关掉扫描波干扰，飞船停在目视半径外 700 处
+    await page.evaluate(() => {
+      const s = window.__game.state;
+      s.exposure = 0;
+      s.hunter.state = 'patrol';
+      s.hunter.huntTimer = 0;
+      s.hunter.sweeps = [];
+      s.hunter.sweepCd = 999;
+      s.hunter.orbitAngle = 0;
+      s.hunter.x = 1180;
+      s.hunter.y = 0;
+      window.__game.actions.teleport(1880, 0);
+    });
+    // 700 > 460 目视半径；随着猎手沿轨道前进，它与 (1880, 0) 的距离只会更大
+    await page.waitForTimeout(400);
+    expect(await page.evaluate(() => window.__game.state.hunter.state)).toBe('patrol');
+
+    // 进入目视半径（约 390 < 460）：暴露值仍为 0、也未静默 → 猎手立刻发现
+    await page.evaluate(() => {
+      window.__game.state.exposure = 0;
+      window.__game.actions.teleport(1560, 0);
+    });
+    await expect.poll(() => page.evaluate(() => window.__game.state.hunter.state)).toBe('hunt');
+    await expect(page.locator('#toast .inner')).toHaveText('⚠ 被猎手发现！快静默或躲入掩护区');
+    await expect(page.locator('#hudHunterState')).toHaveText('猎手追踪中!');
+    await expect(page.locator('#hunterWarn')).toBeVisible();
+    const sighted = await page.evaluate(() => {
+      const s = window.__game.state;
+      return {
+        huntTimer: s.hunter.huntTimer,
+        targetX: s.hunter.targetX,
+        targetY: s.hunter.targetY,
+        shipX: s.ship.x,
+        shipY: s.ship.y,
+        silentMode: s.silentMode,
+      };
+    });
+    expect(sighted.silentMode).toBe(false);
+    expect(sighted.huntTimer).toBeGreaterThan(9);
+    expect(sighted.targetX).toBe(sighted.shipX);
+    expect(sighted.targetY).toBe(sighted.shipY);
+
+    // 按 Q 静默：立即切断追踪，猎手回到巡逻；原地不动也不会被截断
+    await page.keyboard.press('q');
+    await expect(page.locator('#toast .inner')).toHaveText('✦ 猎手丢失了你的信号，返回巡逻');
+    await expect(page.locator('#hunterWarn')).toBeHidden();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const s = window.__game.state;
+          return { silent: s.silentMode, state: s.hunter.state };
+        })
+      )
+      .toEqual({ silent: true, state: 'patrol' });
+    await page.waitForTimeout(300);
+    const afterSilent = await page.evaluate(() => {
+      const s = window.__game.state;
+      return {
+        hunterState: s.hunter.state,
+        huntTimer: s.hunter.huntTimer,
+        interceptCount: s.interceptCount,
+        shipX: s.ship.x,
+      };
+    });
+    expect(afterSilent).toMatchObject({ hunterState: 'patrol', huntTimer: 0, interceptCount: 0 });
+    expect(Math.abs(afterSilent.shipX - 1560)).toBeLessThan(1); // 没有被紧急跃迁抛走
+
+    // 解除静默：仍暴露在猎手目视范围内 → 再次被发现
+    await page.keyboard.press('q');
+    await expect.poll(() => page.evaluate(() => window.__game.state.hunter.state)).toBe('hunt');
+
+    // 掩护区同样切断追踪：追踪中直接跃入小行星带（540 < dSun < 620）
+    await page.evaluate(() => {
+      const s = window.__game.state;
+      s.exposure = 50;
+      window.__game.actions.teleport(580, 0);
+    });
+    await expect.poll(() => page.evaluate(() => window.__game.state.coverType)).toBe('asteroid');
+    await expect.poll(() => page.evaluate(() => window.__game.state.hunter.state)).toBe('patrol');
+    await expect(page.locator('#toast .inner')).toHaveText('✦ 猎手丢失了你的信号，返回巡逻');
+    await expect(page.locator('#hunterWarn')).toBeHidden();
+    expect(await page.evaluate(() => window.__game.state.interceptCount)).toBe(0);
+
+    // 静默状态下暴露值 60 被扫描波扫到也不会被锁定
+    await page.keyboard.press('q');
+    await expect.poll(() => page.evaluate(() => window.__game.state.silentMode)).toBe(true);
+    await page.evaluate(() => {
+      const s = window.__game.state;
+      s.exposure = 60;
+      s.hunter.sweeps = [];
+      window.__game.actions.teleport(0, 1500);
+    });
+    await expect.poll(() => page.evaluate(() => window.__game.state.coverType)).toBe('');
+    await pushSweepAtShip(page);
+    await expect(page.locator('#toast .inner')).toHaveText('✦ 已安全规避猎手扫描波');
+    expect(await page.evaluate(() => window.__game.state.hunter.state)).toBe('patrol');
+    expect(await page.evaluate(() => window.__game.state.interceptCount)).toBe(0);
+
+    expect(errors).toEqual([]);
+  });
 });
