@@ -248,7 +248,9 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
         tick();
       });
     const readPeak = () =>
-      page.evaluate(() => {
+      page.evaluate(async () => {
+        // 等到采样循环至少再跑两帧：CI 的 Linux 机器上 expect 可能先于下一帧返回，直接读会得到旧的 0。
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         cancelAnimationFrame(window.__peakRaf);
         return window.__peakExposure;
       });
