@@ -28,6 +28,29 @@ export const TX_AUTOFILL_EXPOSURE = 8;
 /** 静默退出后的传感器冷却（秒）：期间无法再次进入静默，避免把静默当成零成本开关。 */
 export const SILENT_COOLDOWN = 6;
 
+/** 静默启动时的传感器断电时间（秒）：断电完成前飞船仍会被目视 / 扫描波锁定，且只按闲置速率降温。 */
+export const SILENT_POWER_DOWN = 1.0;
+
+/** 第五模块「潮汐谐振器」：缩短静默断电与冷却时间。 */
+export const PHASE_SILENT_COOLDOWN = 3;
+export const PHASE_POWER_DOWN = 0.4;
+
+export function getSilentCooldown(state) {
+  return state.modules && state.modules.has('phase') ? PHASE_SILENT_COOLDOWN : SILENT_COOLDOWN;
+}
+
+export function getSilentPowerDown(state) {
+  return state.modules && state.modules.has('phase') ? PHASE_POWER_DOWN : SILENT_POWER_DOWN;
+}
+
+/** 静默是否已经完成断电（只有完成断电才真正屏蔽猎手）。 */
+export function isSilentHidden(state) {
+  return Boolean(state.silentMode && !(state.silentPowerDown > 0));
+}
+
+/** 全部可回收模块数量（4 个太阳系探测器 + 1 个 M51 遗迹）。 */
+export const MODULE_TOTAL = 5;
+
 /** 猎手基础参数。 */
 export const HUNTER_SWEEP_INTERVAL = 14;
 export const HUNTER_SWEEP_REVEAL = 2.8;
@@ -61,14 +84,42 @@ export function getHunterHuntSpeed(state) {
   return HUNTER_HUNT_SPEED + HUNTER_ALERT_SPEED_STEP * getHunterAlertLevel(state);
 }
 
-/** 静默或掩护区会屏蔽猎手：扫描波不锁定、追踪被切断。 */
+/** 静默（完成断电后）或掩护区会屏蔽猎手：扫描波不锁定、追踪被切断。 */
 export function isShipHiddenFromHunter(state) {
-  return Boolean(state.silentMode || state.coverType);
+  return Boolean(isSilentHidden(state) || state.coverType);
 }
 
 /**
+ * 猎手有效目视半径：随暴露值连续变化（暴露 0 时 0.85×，暴露 100 时 1.15×）。
+ * 不再是「进环带就被发现、出环带就绝对安全」的二元判定。
+ */
+export const HUNTER_SIGHT_EXPOSURE_MIN = 0.85;
+export const HUNTER_SIGHT_EXPOSURE_MAX = 1.15;
+
+export function getHunterSightRadius(state, baseRadius) {
+  const exposure = clamp(Number(state.exposure) || 0, 0, 100);
+  const factor = HUNTER_SIGHT_EXPOSURE_MIN + 0.3 * (exposure / 100);
+  return baseRadius * factor;
+}
+
+/** 猎手「逼近警告」环系数：进入 有效目视半径 × 1.3 时提示玩家但仍未被发现。 */
+export const HUNTER_CAUTION_FACTOR = 1.3;
+
+/** 探索提示：未知目标在距离内的信号强弱（强 / 中 / 弱 / null）。 */
+export function getSignalHint(distance) {
+  if (distance <= 300) return '强';
+  if (distance <= 650) return '中';
+  if (distance <= 1100) return '弱';
+  return null;
+}
+
+/** 已发现目标的标签显示半径（超出后只留图标，避免全图标签拥挤）。 */
+export const LABEL_RADIUS = 620;
+
+/**
  * 巡逻猎手的目视侦测：飞船未静默、不在掩护区、没有诱饵干扰，且进入目视半径即被发现。
- * 与暴露值无关——只要没有静默又和猎手处在同一片空域，巡逻猎手就会注意到你。
+ * 传入的 sightRadius 已按暴露值缩放（见 getHunterSightRadius）：只要没有静默 / 掩护 / 诱饵，
+ * 进入当前有效目视半径就会被巡逻猎手注意到。
  */
 export function canHunterSpotShip(state, hunter, sightRadius) {
   if (state.decoy || isShipHiddenFromHunter(state)) return false;
@@ -83,9 +134,22 @@ export const TUTORIAL_WARN_RADIUS = 220;
 export const SONAR_WAVE_SPEED = 340;
 export const SONAR_HIT_PADDING = 30;
 
-/** 掩护区（小行星带 / 磁暴 / 耀斑）内暴露值增长减半。 */
+/**
+ * 该信号当前是否处于强噪声干扰：
+ * - 太阳系磁暴 / 小行星带杂音（未装滤波模块）
+ * - 金星浓密硫酸云（hasThickClouds，未装滤波模块）
+ */
+export function isSignalNoisy(state, obj) {
+  if (state.modules && state.modules.has('filter')) return false;
+  if (state.inStorm || state.ringNoiseActive) return true;
+  return Boolean(obj && obj.hasThickClouds);
+}
+
+const COVER_TYPES = new Set(['asteroid', 'storm', 'halo', 'tidal']);
+
+/** 掩护区（小行星带 / 磁暴 / 暗物质晕 / 潮汐尘埃带）内暴露值增长减半。 */
 export function exposureMultiplier(state) {
-  return state.coverType === 'asteroid' || state.coverType === 'storm' ? 0.5 : 1.0;
+  return COVER_TYPES.has(state.coverType) ? 0.5 : 1.0;
 }
 
 /**
@@ -156,9 +220,25 @@ export function isReplyAccepted(obj, decoded) {
   return obj.txAccepted.includes(decoded);
 }
 
+/** 第三章 M51 的前置：必须先在 M31 建成跨星系返航信标（m31_solgate）。 */
+export function canUnlockM51(state) {
+  return state.cleared.has('m31_solgate');
+}
+
+/** 终章前置：完成 M31「双核灯塔」与 M51「潮汐引力桥观测站」。 */
+export function getEndingPrerequisites(state) {
+  const m31Core = state.cleared.has('m31_core');
+  const m51Bridge = state.cleared.has('m51_bridge');
+  return { m31Core, m51Bridge, ready: m31Core && m51Bridge };
+}
+
+export function canAccessEnding(state) {
+  return getEndingPrerequisites(state).ready;
+}
+
 /**
  * 发报成功后的进度结算（就地修改 state）：
- * 标记已破译/已揭晓、发放探测器模块、解锁第二/三章、暗物质港湾清零暴露、记录返航信标。
+ * 标记已破译/已揭晓、发放模块、按前置条件解锁第二/三章、暗物质港湾清零暴露、记录返航信标与海王星警告。
  * 返回本次结算产生的事件，界面据此逐条提示。
  */
 export function applyReplySuccess(state, obj) {
@@ -169,7 +249,9 @@ export function applyReplySuccess(state, obj) {
     tutorialFinished: false,
     moduleGained: null,
     chapterUnlocked: null,
+    m51Locked: false,
     exposureCleared: false,
+    neptuneWarning: null,
     isReturnGate: Boolean(obj.isReturnGate),
   };
 
@@ -184,6 +266,15 @@ export function applyReplySuccess(state, obj) {
     events.chapterUnlocked = 'm31';
   }
   if (obj.id === 'm51') {
+    if (canUnlockM51(state)) {
+      state.m51Unlocked = true;
+      events.chapterUnlocked = 'm51';
+    } else {
+      events.m51Locked = true;
+    }
+  }
+  // 先扫到 M51 但未解锁的玩家：之后在 M31 建成返航信标时补发第三章解锁。
+  if (obj.id === 'm31_solgate' && state.cleared.has('m51') && !state.m51Unlocked) {
     state.m51Unlocked = true;
     events.chapterUnlocked = 'm51';
   }
@@ -191,6 +282,7 @@ export function applyReplySuccess(state, obj) {
     state.exposure = 0;
     events.exposureCleared = true;
   }
+  if (obj.warningAfter) events.neptuneWarning = obj.warningAfter;
   return events;
 }
 
@@ -232,4 +324,27 @@ export function getExposureLevel(value) {
   if (value >= EXPOSURE_DANGER) return { color: '#ef4444', label: '(高危)' };
   if (value >= EXPOSURE_WARN) return { color: '#fcd34d', label: '(易暴露)' };
   return { color: '#2dd4bf', label: '(安全)' };
+}
+
+/**
+ * 紧急跃迁落点：在半径 radius 的圆周上挑选离猎手出生点（重置后的位置）最远的候选点。
+ * 候选偏移按「离原方向的夹角」从小到大排序，距离相同则优先保持 +0.65 的传统手感。
+ */
+const JUMP_ANGLE_OFFSETS = [
+  0.65, -0.65, 1.3, -1.3, 1.95, -1.95, 2.6, -2.6, 3.14, 0, 0.33, -0.33, 0.98, -0.98, 2.28, -2.28,
+];
+
+export function chooseEmergencyJumpPoint(ship, hunterPos, radius) {
+  const base = Math.atan2(ship.y, ship.x);
+  let best = null;
+  for (const offset of JUMP_ANGLE_OFFSETS) {
+    const ang = base + offset;
+    const x = Math.cos(ang) * radius;
+    const y = Math.sin(ang) * radius;
+    const dist = Math.hypot(x - hunterPos.x, y - hunterPos.y);
+    if (!best || dist > best.distance + 1e-6) {
+      best = { x, y, angle: ang, distance: dist };
+    }
+  }
+  return best;
 }

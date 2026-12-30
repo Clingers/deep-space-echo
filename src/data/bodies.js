@@ -39,7 +39,8 @@ export const BODIES = [
     txAccepted: ['WAIT'],
     txDisplay: 'WAIT',
     choices: ['ACID', 'HEAT', 'HIDE'],
-    story: '[金星号绝唱] 浓密的硫酸云层撕裂了电台频段，携带【滤波与声波诱饵】才能听清这声警告。',
+    story:
+      '[金星号绝唱] 浓密的硫酸云层撕裂了电台频段，信号变得微弱又模糊。携带【滤波与声波诱饵】才能听清这声警告。',
     trivia: '金星是太阳系最热的行星（约 465°C），且自转方向与地球相反。',
   },
   {

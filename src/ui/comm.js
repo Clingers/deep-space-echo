@@ -11,12 +11,17 @@ import {
   applyDecodeFailure,
   applyDecodeSuccess,
   applyReplySuccess,
+  canAccessEnding,
   canUseAssist,
   getEndingCopy,
   isDecodeAccepted,
   isReplyAccepted,
+  isSignalNoisy,
   normalizeAnswer,
 } from '../core/rules.js';
+import { evaluateAchievements } from '../core/achievements.js';
+import { saveGame } from '../core/save.js';
+import { buildVoyageSummary } from '../core/summary.js';
 import { AudioSys } from '../systems/audio.js';
 import { addLog, showToast } from './feedback.js';
 import {
@@ -24,6 +29,7 @@ import {
   refreshUI,
   syncBlindButton,
   syncCommPanelBounds,
+  syncCommThreat,
   toggleSilentMode,
 } from './hud.js';
 import { updateJoystickVisibility } from './joystick.js';
@@ -82,7 +88,27 @@ export function toggleBlindMode(forceVal) {
   }
 }
 
+/** 通信面板内的噪声干扰提示（金星硫酸云 / 磁暴 / 小行星带，未装滤波模块时显示）。 */
+function updateCommNoiseWarn(obj) {
+  const warn = $('commNoiseWarn');
+  if (!warn) return;
+  if (isSignalNoisy(state, obj)) {
+    warn.textContent = obj.hasThickClouds
+      ? '⚠ 金星浓密硫酸云干扰：信号微弱且模糊。携带【滤波与声波诱饵】后才会恢复清晰。'
+      : '⚠ 环境杂音干扰：磁暴 / 小行星带碎石正在削弱信号，【滤波与声波诱饵】可恢复清晰。';
+    warn.classList.remove('hidden');
+  } else {
+    warn.textContent = '';
+    warn.classList.add('hidden');
+  }
+}
+
 export function openComm(obj) {
+  // 终章前置：必须先完成 M31「双核灯塔」与 M51「潮汐引力桥观测站」，不能从教学结束直奔地球。
+  if (obj.isEnding && !canAccessEnding(state)) {
+    showToast('⚠ 终章尚未解锁：需先完成 M31「双核灯塔」与 M51「潮汐引力桥观测站」');
+    return false;
+  }
   clearTimeout(state.decodeTimer);
   state.decodeTimer = null;
   state.activeObj = obj;
@@ -103,6 +129,7 @@ export function openComm(obj) {
       : obj.label || obj.name;
   $('commMeta').textContent = `载波 ${obj.freq}Hz · ${obj.wpm} WPM`;
   $('commStory').textContent = obj.story;
+  updateCommNoiseWarn(obj);
   setMessage('decodeMsg', '', '');
   setMessage('replyMsg', '', '');
   $('manualDecodeInput').value = '';
@@ -126,7 +153,9 @@ export function openComm(obj) {
       btn.addEventListener('click', () => checkDecode(btn.getAttribute('data-w')));
     });
   syncCommPanelBounds();
+  syncCommThreat();
   playObjectLoop(obj);
+  return true;
 }
 
 /**
@@ -151,8 +180,10 @@ export function checkDecode(raw, { assist = false } = {}) {
     if (assist) addExposure(state, DECODE_ASSIST_EXPOSURE);
     AudioSys.chord();
     vibrate([20, 30, 20]);
+    state.stats.decodeOk = (state.stats.decodeOk || 0) + 1;
     const blindReward = applyDecodeSuccess(state, obj, answer);
     if (blindReward) {
+      state.stats.blindOk = (state.stats.blindOk || 0) + 1;
       toggleSilentMode(true, { forced: true });
       showToast('★ 盲听破译成功！暴露值清零，收藏卡获黄金印章');
     }
@@ -168,6 +199,7 @@ export function checkDecode(raw, { assist = false } = {}) {
     }, 260);
   } else {
     vibrate(40);
+    state.stats.decodeFail = (state.stats.decodeFail || 0) + 1;
     const lostBlind = state.sessionBlind && !state.blindFailed.has(obj.id);
     if (state.sessionBlind) {
       applyDecodeFailure(state, { blind: true, objId: obj.id });
@@ -312,6 +344,10 @@ export function txUp() {
 export function submitTx() {
   const obj = state.activeObj;
   if (!obj) return;
+  if (obj.isEnding && !canAccessEnding(state)) {
+    setMessage('replyMsg', '终章尚未解锁：需先完成 M31「双核灯塔」与 M51「潮汐引力桥观测站」', '#fcd34d');
+    return;
+  }
   commitTxLetter();
   const decoded = decodeMorse(state.txLetters.join(' '));
   if (!decoded) {
@@ -332,26 +368,44 @@ export function submitTx() {
   AudioSys.chord();
   vibrate([25, 30, 40]);
   const events = applyReplySuccess(state, obj);
+  state.stats.reply = (state.stats.reply || 0) + 1;
   addLog(`已破译并回复【${obj.name}】→ ${decoded}`);
+  if (obj.isEnding) {
+    state.endings.add(decoded);
+    addLog(`★ 达成结局：${decoded === 'HERE' ? '点燃灯塔' : '沉默的守望者'}`);
+  }
 
   if (events.tutorialFinished) {
     endTutorial('指引完成！暗影猎手已上线，请注意控制暴露值');
   }
   if (events.moduleGained) {
-    showToast(`★ 获得模块：【${obj.moduleName}】 ${obj.moduleDesc}`);
+    showToast(`★ 获得模块：【${obj.moduleName}】 ${obj.moduleDesc}`, { unlock: true });
     addLog(`回收模块：【${obj.moduleName}】`);
   }
   if (events.chapterUnlocked === 'm31') {
-    showToast('✦ 已解锁第二章：可跃迁进入仙女座星系 (M31)');
+    showToast('✦ 已解锁第二章：可跃迁进入仙女座星系 (M31)', { unlock: true });
   } else if (events.chapterUnlocked === 'm51') {
-    showToast('✦ 已解锁第三章：可跃迁进入涡状星系 (M51)');
+    showToast('✦ 已解锁第三章：可跃迁进入涡状星系 (M51)', { unlock: true });
+  } else if (events.m51Locked) {
+    showToast('✦ 已记录涡状星系坐标：需先在 M31 建立跨星系返航信标才能跃迁');
+    addLog('涡状星系 (M51) 坐标已记录，等待 M31 返航信标校准。');
   }
   if (events.exposureCleared) {
     showToast('✦ 暗物质港湾掩护：信号暴露值已清零');
   }
+  if (events.neptuneWarning) {
+    // 海王星数据里承诺的警告：回复 OK 后猎手立刻截获并提前扫描。
+    state.hunter.active = true;
+    state.hunter.sweepCd = Math.min(state.hunter.sweepCd, 1.5);
+    AudioSys.hunterAlarm(false);
+    showToast(events.neptuneWarning);
+    addLog(events.neptuneWarning);
+  }
   if (events.isReturnGate) {
     addLog('★ 达成跨星系成就：成功建立与太阳系的双向返航信标！');
   }
+  const newlyUnlocked = evaluateAchievements(state);
+  for (const ach of newlyUnlocked) addLog(`🏆 成就解锁：【${ach.name}】${ach.desc}`);
 
   refreshUI();
   $('commPanel').classList.add('hidden');
@@ -359,6 +413,7 @@ export function submitTx() {
   state.activeObj = null;
   state.sessionBlind = false;
   updateJoystickVisibility();
+  $('commNoiseWarn').classList.add('hidden');
 
   const showEnding = obj.isEnding
     ? () => {
@@ -366,10 +421,17 @@ export function submitTx() {
         $('endIcon').textContent = copy.icon;
         $('endTitle').textContent = copy.title;
         $('endStory').textContent = copy.story;
+        $('endingSummary').innerHTML = buildVoyageSummary(state)
+          .map(
+            (item) =>
+              `<div class="summary-item" data-summary="${item.id}"><span class="summary-label">${item.label}</span><span class="summary-val">${item.value}</span></div>`
+          )
+          .join('');
         $('endingModal').classList.remove('hidden');
       }
     : null;
   openArchiveCard(obj, showEnding);
+  saveGame(state);
 }
 
 /** 点击「返回航行」：中止播放与发报，收起通信面板。 */
@@ -420,6 +482,10 @@ export function resetCommUiState() {
   $('commTitle').textContent = '天体';
   $('commMeta').textContent = '载波 520Hz';
   $('commStory').textContent = '';
+  $('commNoiseWarn').textContent = '';
+  $('commNoiseWarn').classList.add('hidden');
+  $('commThreat').textContent = '猎手未上线';
+  $('commThreat').className = 'comm-threat mono';
   $('txTargetWord').textContent = 'E';
   $('txTargetMorse').textContent = '·';
   $('txBuffer').textContent = '_';

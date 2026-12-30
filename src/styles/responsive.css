@@ -68,6 +68,21 @@
   .kb-hint {
     display: none !important;
   }
+  .comm-head-actions .btn {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  .comm-threat {
+    white-space: normal;
+  }
+  .practice-card {
+    padding: 12px;
+    max-height: 94dvh;
+  }
+  .practice-prompt {
+    font-size: 34px;
+    min-height: 44px;
+  }
 }
 
 /* 手机横屏优化 */

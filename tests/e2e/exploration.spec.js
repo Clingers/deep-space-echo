@@ -28,7 +28,7 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
     expect(await page.evaluate(() => window.__game.state.txLetters.join(' '))).toBe('.-.. --- .--');
     await closeArchive(page);
 
-    await expect(page.locator('#hudProbe')).toHaveText('模块 1/4');
+    await expect(page.locator('#hudProbe')).toHaveText('模块 1/5');
     await expect(page.locator('#modChip')).toHaveClass(/active/);
     await expect(page.locator('#toast .inner')).toContainText('获得模块：【自动解码芯片】');
     const logs = await page.evaluate(() => window.__game.state.logs.map((l) => l.text));
@@ -109,7 +109,7 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
     await expect(page.locator('#acTitle')).toHaveText('旅行者 1 号');
     await closeArchive(page);
 
-    await expect(page.locator('#hudProbe')).toHaveText('模块 2/4');
+    await expect(page.locator('#hudProbe')).toHaveText('模块 2/5');
     await expect(page.locator('#modAntenna')).toHaveClass(/active/);
     await expect(page.locator('#modChip')).toHaveClass(/active/);
 
@@ -149,7 +149,7 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
     await closeArchive(page);
 
     await expect(page.locator('#modFilter')).toHaveClass(/active/);
-    await expect(page.locator('#hudProbe')).toHaveText('模块 2/4');
+    await expect(page.locator('#hudProbe')).toHaveText('模块 2/5');
     await expect(page.locator('#btnDecoy')).toBeVisible();
 
     // 点击主画布设置航点，然后 Q 进入静默：航点被清除
@@ -431,6 +431,100 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
     await expect(page.locator('#gateList button[data-gid="inner"] .gate-state')).toHaveText('可直达');
     await page.click('#btnCloseGate');
     await expect(page.locator('#gateModal')).toBeHidden();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('手机通信面板内直接静默：断电 / 静默中 / 冷却状态与底栏按钮同步，头部显示暴露与猎手威胁', async ({
+    page,
+  }) => {
+    const errors = attachErrorCollector(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await startGame(page);
+    await completeTutorial(page);
+    await openCommById(page, 'mars');
+
+    const commSilent = page.locator('#btnCommSilent');
+    await expect(commSilent).toBeVisible();
+    await expect(page.locator('#commThreat')).toContainText('暴露');
+    await expect(page.locator('#commThreat')).toContainText('猎手巡逻');
+
+    // 通信面板头部按钮进入静默：先经历 1 秒断电，期间仍可被侦测
+    await commSilent.click();
+    await expect.poll(() => page.evaluate(() => window.__game.state.silentMode)).toBe(true);
+    await expect(commSilent).toContainText('断电');
+    await expect(page.locator('#btnSilent')).toContainText('断电');
+    await expect(page.locator('#expStatusText')).toHaveText('(断电中)');
+    await expect
+      .poll(() => page.evaluate(() => window.__game.state.silentPowerDown), { timeout: 3000 })
+      .toBe(0);
+    await expect(commSilent).toHaveText('☾ 静默中');
+    await expect(page.locator('#btnSilent')).toContainText('静默中');
+
+    // 再次点击解除静默：进入 6 秒冷却，通信面板按钮与底栏按钮同时禁用并显示倒计时
+    await commSilent.click();
+    await expect(commSilent).toContainText('冷却');
+    await expect(commSilent).toBeDisabled();
+    await expect(page.locator('#btnSilent')).toContainText('冷却');
+    await expect(page.locator('#btnSilent')).toBeDisabled();
+    expect(await page.evaluate(() => window.__game.state.silentCd)).toBeGreaterThan(5);
+
+    await page.click('#btnCloseComm');
+    await expect(page.locator('#commPanel')).toBeHidden();
+    await expect(page.locator('#btnSilent')).toBeDisabled();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('金星浓密硫酸云需要滤波模块才不报警；海王星回复 OK 后猎手立刻上线并提前扫描', async ({ page }) => {
+    const errors = attachErrorCollector(page);
+    await startGame(page);
+    await completeTutorial(page);
+
+    // 1) 无滤波模块打开金星：显示浓密硫酸云噪声警告
+    await openCommById(page, 'venus');
+    await expect(page.locator('#commNoiseWarn')).toBeVisible();
+    await expect(page.locator('#commNoiseWarn')).toContainText('金星浓密硫酸云');
+    await page.click('#btnCloseComm');
+    await expect(page.locator('#commPanel')).toBeHidden();
+    await expect.poll(() => page.evaluate(() => window.__game.state.gameState)).toBe('explore');
+
+    // 2) 回收滤波模块后再打开金星：警告消失
+    await grantModule(page, 'filter');
+    await openCommById(page, 'venus');
+    await expect(page.locator('#commNoiseWarn')).toBeHidden();
+    await page.click('#btnCloseComm');
+    await expect.poll(() => page.evaluate(() => window.__game.state.gameState)).toBe('explore');
+
+    // 3) 海王星数据里承诺的警告：回复 OK 后猎手立即上线并把下一次扫描提前到 1.5 秒内
+    await grantModule(page, 'chip');
+    await page.evaluate(() => {
+      const s = window.__game.state;
+      s.hunter.active = false;
+      s.hunter.state = 'patrol';
+      s.hunter.sweeps = [];
+      s.hunter.sweepCd = 999;
+    });
+    await openCommById(page, 'neptune');
+    await expect(page.locator('#commTitle')).toHaveText('01 海王星');
+    await decodeByChoice(page, 'HI');
+    await page.click('#btnAutoFillTx');
+    await page.click('#btnSendTx');
+    await expect(page.locator('#archiveModal')).toBeVisible();
+    await expect(page.locator('#acTitle')).toHaveText('海王星');
+    await expect(page.locator('#toast .inner')).toHaveText('警告：暗影猎手已截获你的回复并开始扫描太阳系！');
+    const neptune = await page.evaluate(() => {
+      const s = window.__game.state;
+      return {
+        hunterActive: s.hunter.active,
+        sweepCd: s.hunter.sweepCd,
+        logs: s.logs.map((l) => l.text),
+      };
+    });
+    expect(neptune.hunterActive).toBe(true);
+    expect(neptune.sweepCd).toBeGreaterThan(0);
+    expect(neptune.sweepCd).toBeLessThanOrEqual(1.5);
+    expect(neptune.logs.some((t) => t.includes('暗影猎手已截获你的回复'))).toBe(true);
 
     expect(errors).toEqual([]);
   });

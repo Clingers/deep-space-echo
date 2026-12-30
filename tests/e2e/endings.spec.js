@@ -5,6 +5,7 @@ import {
   decodeByChoice,
   openCommById,
   startGame,
+  unlockEndingPrereqs,
 } from './helpers.js';
 
 test.describe('地球终章：HERE / OFF 两个结局', () => {
@@ -14,6 +15,7 @@ test.describe('地球终章：HERE / OFF 两个结局', () => {
     await completeTutorial(page);
 
     // ---------- 结局一：HERE ----------
+    await unlockEndingPrereqs(page);
     await openCommById(page, 'earth');
     await expect(page.locator('#commTitle')).toHaveText('09 地球（终章）');
     await decodeByChoice(page, 'SILENT');
@@ -41,6 +43,11 @@ test.describe('地球终章：HERE / OFF 两个结局', () => {
     await expect(page.locator('#endIcon')).toHaveText('✦');
     await expect(page.locator('#endTitle')).toHaveText('结局一：《点燃灯塔的旅人》');
     await expect(page.locator('#endStory')).toContainText('HERE');
+    // 终章弹窗内含完整航行总结（时长 / 揭晓 / 回复 / 模块 / 截断 / 警戒 / 结局等 10 项）
+    await expect(page.locator('#endingSummary .summary-item')).toHaveCount(10);
+    // 冥王星 + 两条终章前置 + 地球 = 4 个已破译回复
+    await expect(page.locator('#endingSummary [data-summary="cleared"] .summary-val')).toHaveText('4 个');
+    await expect(page.locator('#endingSummary [data-summary="endings"] .summary-val')).toHaveText('点燃灯塔');
     const afterHere = await page.evaluate(() => {
       const s = window.__game.state;
       return {
@@ -75,6 +82,11 @@ test.describe('地球终章：HERE / OFF 两个结局', () => {
     await expect(page.locator('#endIcon')).toHaveText('◎');
     await expect(page.locator('#endTitle')).toHaveText('结局二：《沉默的守望者》');
     await expect(page.locator('#endStory')).toContainText('OFF');
+    // 再次回复地球不会重复计数：冥王星 + 两条终章前置 + 地球仍是 4 个
+    await expect(page.locator('#endingSummary [data-summary="cleared"] .summary-val')).toHaveText('4 个');
+    await expect(page.locator('#endingSummary [data-summary="endings"] .summary-val')).toHaveText(
+      '点燃灯塔 / 沉默的守望者'
+    );
     expect(
       await page.evaluate(() => window.__game.state.logs.some((l) => l.text.includes('回复【地球】→ OFF')))
     ).toBe(true);
@@ -85,10 +97,43 @@ test.describe('地球终章：HERE / OFF 两个结局', () => {
     expect(errors).toEqual([]);
   });
 
+  test('终章前置：未完成 M31 双核灯塔与 M51 潮汐观测站时无法打开地球终章', async ({ page }) => {
+    const errors = attachErrorCollector(page);
+    await startGame(page);
+    await completeTutorial(page);
+
+    // 一项都没有：被拒绝并提示
+    await page.evaluate(() => window.__game.actions.openCommById('earth'));
+    await expect(page.locator('#commPanel')).toBeHidden();
+    await expect(page.locator('#toast .inner')).toContainText('终章尚未解锁');
+    await expect(page.locator('#toast .inner')).toContainText('双核灯塔');
+    await expect(page.locator('#toast .inner')).toContainText('潮汐引力桥观测站');
+
+    // 只有 M31 双核灯塔：仍不满足
+    await page.evaluate(() => {
+      window.__game.state.cleared.add('m31_core');
+      window.__game.actions.openCommById('earth');
+    });
+    await expect(page.locator('#commPanel')).toBeHidden();
+    await expect(page.locator('#toast .inner')).toContainText('终章尚未解锁');
+
+    // 补齐 M51 潮汐观测站后即可进入终章破译
+    await page.evaluate(() => {
+      window.__game.state.cleared.add('m51_bridge');
+      window.__game.actions.openCommById('earth');
+    });
+    await expect(page.locator('#commPanel')).toBeVisible();
+    await expect(page.locator('#commTitle')).toHaveText('09 地球（终章）');
+    await expect(page.locator('#phaseDecode')).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
   test('终章弹窗期间重新启航：所有状态复位并回到冥王星校准区', async ({ page }) => {
     const errors = attachErrorCollector(page);
     await startGame(page);
     await completeTutorial(page);
+    await unlockEndingPrereqs(page);
     await openCommById(page, 'earth');
     await decodeByChoice(page, 'SILENT');
     await page.click('#btnFillHere');

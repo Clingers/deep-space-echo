@@ -11,6 +11,8 @@ import { addLog, showToast } from '../ui/feedback.js';
 import { refreshUI } from '../ui/hud.js';
 import { cancelPlayback } from '../ui/morse-playback.js';
 import { clearPendingEnding } from '../ui/archive.js';
+import { saveGame } from '../core/save.js';
+import { resetPracticeUi } from '../ui/practice.js';
 
 let arrivalTimer = null;
 let fadeTimer = null;
@@ -40,6 +42,7 @@ export function warpToUniverse(targetUniv) {
   $('copperKey').classList.remove('pressed');
   $('commLed').classList.remove('amber');
   clearPendingEnding();
+  resetPracticeUi();
 
   $('archiveModal').classList.add('hidden');
   $('commPanel').classList.add('hidden');
@@ -71,10 +74,13 @@ export function warpToUniverse(targetUniv) {
     const h = state.hunter;
     h.x = cfg.hunterSpawn.x;
     h.y = cfg.hunterSpawn.y;
+    h.orbitAngle = Math.atan2(cfg.hunterSpawn.y, cfg.hunterSpawn.x);
     h.state = 'patrol';
     h.huntTimer = 0;
     h.revealTimer = 0;
     h.sweeps = [];
+    state.hunterCaution = false;
+    state.stats.warp = (state.stats.warp || 0) + 1;
 
     if (cfg.remote) {
       h.active = true;
@@ -89,6 +95,7 @@ export function warpToUniverse(targetUniv) {
 
     state.gameState = 'explore';
     refreshUI();
+    saveGame(state);
   }, 580);
 
   fadeTimer = setTimeout(() => {

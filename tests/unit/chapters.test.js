@@ -63,8 +63,41 @@ describe('章节（星系）配置', () => {
     expect(UNIVERSES.solar.belt).toEqual({ inner: 540, outer: 620 });
     expect(UNIVERSES.solar.targets).toHaveLength(20);
     expect(UNIVERSES.solar.mapRadius).toBe(2900);
-    expect(UNIVERSES.m31.emergencyJumpRadius).toBe(1020);
-    expect(UNIVERSES.m51.spawn).toEqual({ x: 0, y: 920 });
+    expect(UNIVERSES.m31.emergencyJumpRadius).toBe(1180);
+    expect(UNIVERSES.m51.emergencyJumpRadius).toBe(1180);
+    expect(UNIVERSES.m51.spawn).toEqual({ x: 0, y: 1120 });
+    expect(UNIVERSES.m31.spawn).toEqual({ x: 0, y: 1120 });
+  });
+
+  it('出生点与紧急跃迁圆周都不会落进猎手（暴露 100）的最大目视半径', () => {
+    for (const u of Object.values(UNIVERSES)) {
+      const maxSight = u.hunterSightRadius * 1.15;
+      const spawnGap = Math.hypot(u.spawn.x - u.hunterSpawn.x, u.spawn.y - u.hunterSpawn.y);
+      expect(spawnGap, `${u.id} 出生点到猎手初始位置`).toBeGreaterThan(maxSight + 150);
+      // 猎手巡逻轨道半径：出生点 / 紧急跃迁圆周与巡逻轨道的间隔都应大于最大目视半径。
+      expect(
+        Math.hypot(u.hunterSpawn.x, u.hunterSpawn.y),
+        `${u.id} 猎手出生点在巡逻轨道外侧`
+      ).toBeGreaterThan(u.hunterOrbit);
+      expect(u.spawn.y - u.hunterOrbit, `${u.id} 出生点 > 巡逻轨道`).toBeGreaterThan(maxSight);
+      expect(u.emergencyJumpRadius - u.hunterOrbit, `${u.id} 跃迁圆周 > 巡逻轨道`).toBeGreaterThan(maxSight);
+      // 严格要求：紧急跃迁圆周 > 出生半径 > 巡逻轨道。
+      expect(u.emergencyJumpRadius).toBeGreaterThanOrEqual(u.spawn.y);
+    }
+  });
+
+  it('河外星系机制与掩护区配置完整（M31 引力井 + 暗物质晕，M51 潮汐流 + 尘埃带）', () => {
+    expect(UNIVERSES.m31.mechanic).toBe('gravityWell');
+    expect(UNIVERSES.m31.gravityWells).toHaveLength(2);
+    expect(UNIVERSES.m31.covers.length).toBeGreaterThanOrEqual(3);
+    expect(UNIVERSES.m31.covers.every((c) => c.type === 'halo' && c.r > 0 && c.label)).toBe(true);
+
+    expect(UNIVERSES.m51.mechanic).toBe('tidalStream');
+    expect(UNIVERSES.m51.tidal.strength).toBeGreaterThan(0);
+    expect(UNIVERSES.m51.covers.length).toBeGreaterThanOrEqual(3);
+    expect(UNIVERSES.m51.covers.every((c) => c.type === 'tidal' && c.r > 0 && c.label)).toBe(true);
+    // 两种星系的掩护区类型与机制互不相同
+    expect(UNIVERSES.m31.mechanic).not.toBe(UNIVERSES.m51.mechanic);
   });
 
   it('猎手目视半径：太阳系 460（小于出生点到巡逻轨道的 540），河外星系 300', () => {
@@ -112,7 +145,8 @@ describe('章节（星系）配置', () => {
       showNav: false,
       showHunter: true,
     });
-    expect(m31.tip).toContain('双核灯塔');
+    expect(m31.tip).toContain('引力井');
+    expect(m31.tip).toContain('暗物质晕');
 
     const m51 = getHudConfig('m51', { tutorialDone: true, mobile: true });
     expect(m51).toMatchObject({
@@ -122,6 +156,7 @@ describe('章节（星系）配置', () => {
       showHunter: true,
     });
     expect(m51.tip).toContain('潮汐引力桥');
+    expect(m51.tip).toContain('潮汐尘埃带');
   });
 
   it('HUD 进度：太阳系按已发现天体，M31/M51 按已清除遗迹', () => {

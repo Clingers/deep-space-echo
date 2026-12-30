@@ -10,11 +10,17 @@ import {
   EXPOSURE_HUNT,
   EXPOSURE_WARN,
   HUNTER_ALERT_MAX,
+  HUNTER_CAUTION_FACTOR,
   HUNTER_HUNT_SPEED,
   HUNTER_JUMP_EXPOSURE,
   HUNTER_SIGHT_TRACK_FACTOR,
   HUNTER_SWEEP_MAX_RADIUS,
+  LABEL_RADIUS,
+  MODULE_TOTAL,
+  PHASE_POWER_DOWN,
+  PHASE_SILENT_COOLDOWN,
   SILENT_COOLDOWN,
+  SILENT_POWER_DOWN,
   TUTORIAL_CALIBRATION_RADIUS,
   TX_AUTOFILL_EXPOSURE,
   TX_SUBMIT_EXPOSURE,
@@ -25,20 +31,30 @@ import {
   applyDecodeFailure,
   applyDecodeSuccess,
   applyReplySuccess,
+  canAccessEnding,
   canEarnBlindReward,
   canHunterSpotShip,
+  canUnlockM51,
   canUseAssist,
   canUseTreeAssist,
+  chooseEmergencyJumpPoint,
   exposureMultiplier,
   getEndingCopy,
+  getEndingPrerequisites,
   getExposureLevel,
   getHunterAlertLevel,
   getHunterHuntSpeed,
+  getHunterSightRadius,
   getHunterSweepInterval,
   getScanRadius,
+  getSignalHint,
+  getSilentCooldown,
+  getSilentPowerDown,
   isDecodeAccepted,
   isReplyAccepted,
   isShipHiddenFromHunter,
+  isSignalNoisy,
+  isSilentHidden,
   normalizeAnswer,
 } from '../../src/core/rules.js';
 
@@ -66,9 +82,89 @@ describe('暴露值规则', () => {
     expect(TX_SUBMIT_EXPOSURE).toBe(10);
     expect(TX_AUTOFILL_EXPOSURE).toBe(8);
     expect(SILENT_COOLDOWN).toBe(6);
+    expect(SILENT_POWER_DOWN).toBe(1.0);
+    expect(PHASE_SILENT_COOLDOWN).toBe(3);
+    expect(PHASE_POWER_DOWN).toBe(0.4);
     expect(HUNTER_HUNT_SPEED).toBe(280);
     expect(HUNTER_ALERT_MAX).toBe(4);
     expect(HUNTER_SIGHT_TRACK_FACTOR).toBe(1.2);
+    expect(MODULE_TOTAL).toBe(5);
+  });
+
+  it('静默断电窗口：未完成断电时不算隐蔽，第五模块「潮汐谐振器」缩短断电与冷却', () => {
+    const s = fresh({ tutorialDone: true });
+    expect(getSilentCooldown(s)).toBe(SILENT_COOLDOWN);
+    expect(getSilentPowerDown(s)).toBe(SILENT_POWER_DOWN);
+    s.modules.add('phase');
+    expect(getSilentCooldown(s)).toBe(PHASE_SILENT_COOLDOWN);
+    expect(getSilentPowerDown(s)).toBe(PHASE_POWER_DOWN);
+
+    s.silentMode = true;
+    s.silentPowerDown = 0.5;
+    expect(isSilentHidden(s)).toBe(false);
+    expect(isShipHiddenFromHunter(s)).toBe(false);
+    const nearHunter = { x: s.ship.x + 80, y: s.ship.y - 40 };
+    expect(canHunterSpotShip(s, nearHunter, 460)).toBe(true);
+    s.silentPowerDown = 0;
+    expect(isSilentHidden(s)).toBe(true);
+    expect(isShipHiddenFromHunter(s)).toBe(true);
+    expect(canHunterSpotShip(s, nearHunter, 460)).toBe(false);
+  });
+
+  it('信号噪声判定：磁暴 / 小行星带 / 金星硫酸云在未装滤波模块时生效', () => {
+    const s = fresh({ tutorialDone: true });
+    const mars = findObject('mars');
+    const venus = findObject('venus');
+    expect(isSignalNoisy(s, mars)).toBe(false);
+    s.inStorm = true;
+    expect(isSignalNoisy(s, mars)).toBe(true);
+    s.inStorm = false;
+    s.ringNoiseActive = true;
+    expect(isSignalNoisy(s, mars)).toBe(true);
+    s.ringNoiseActive = false;
+    expect(isSignalNoisy(s, venus)).toBe(true);
+    expect(isSignalNoisy(s, findObject('earth'))).toBe(false);
+    s.modules.add('filter');
+    s.inStorm = true;
+    s.ringNoiseActive = true;
+    expect(isSignalNoisy(s, mars)).toBe(false);
+    expect(isSignalNoisy(s, venus)).toBe(false);
+  });
+
+  it('河外星系掩护区（暗物质晕 / 潮汐尘埃带）同样让暴露增长减半', () => {
+    const s = fresh({ tutorialDone: true });
+    for (const cover of ['halo', 'tidal']) {
+      s.coverType = cover;
+      expect(exposureMultiplier(s)).toBe(0.5);
+      expect(isShipHiddenFromHunter(s)).toBe(true);
+    }
+    s.coverType = 'unknown';
+    expect(exposureMultiplier(s)).toBe(1);
+  });
+
+  it('暴露值连续缩放猎手目视半径：0 暴露 0.85×，50 暴露 1.0×，100 暴露 1.15×', () => {
+    const s = fresh({ tutorialDone: true });
+    expect(getHunterSightRadius(s, 460)).toBeCloseTo(460 * 0.85, 6);
+    s.exposure = 50;
+    expect(getHunterSightRadius(s, 460)).toBeCloseTo(460, 6);
+    s.exposure = 100;
+    expect(getHunterSightRadius(s, 460)).toBeCloseTo(460 * 1.15, 6);
+    s.exposure = 999;
+    expect(getHunterSightRadius(s, 300)).toBeCloseTo(300 * 1.15, 6);
+    s.exposure = -50;
+    expect(getHunterSightRadius(s, 300)).toBeCloseTo(300 * 0.85, 6);
+    expect(HUNTER_CAUTION_FACTOR).toBe(1.3);
+    expect(LABEL_RADIUS).toBe(620);
+  });
+
+  it('未知目标接近提示按距离分级：≤300 强 / ≤650 中 / ≤1100 弱 / 更远无提示', () => {
+    expect(getSignalHint(0)).toBe('强');
+    expect(getSignalHint(300)).toBe('强');
+    expect(getSignalHint(301)).toBe('中');
+    expect(getSignalHint(650)).toBe('中');
+    expect(getSignalHint(651)).toBe('弱');
+    expect(getSignalHint(1100)).toBe('弱');
+    expect(getSignalHint(1101)).toBeNull();
   });
 
   it('教学阶段（tutorialDone=false）不累计暴露值', () => {
@@ -321,12 +417,53 @@ describe('发报回复结算', () => {
     expect(s.m31Unlocked).toBe(true);
     expect(s.m51Unlocked).toBe(false);
 
-    expect(applyReplySuccess(s, findObject('m51')).chapterUnlocked).toBe('m51');
+    // M51 需要先在 M31 建成返航信标（m31_solgate）。
+    expect(canUnlockM51(s)).toBe(false);
+    const locked = applyReplySuccess(s, findObject('m51'));
+    expect(locked.chapterUnlocked).toBeNull();
+    expect(locked.m51Locked).toBe(true);
+    expect(s.m51Unlocked).toBe(false);
+    expect(s.cleared.has('m51')).toBe(true);
+
+    // 之后再建成 m31_solgate 会补发第三章解锁。
+    const gate = applyReplySuccess(s, findObject('m31_solgate'));
+    expect(gate.chapterUnlocked).toBe('m51');
     expect(s.m51Unlocked).toBe(true);
 
     const haloEvents = applyReplySuccess(s, findObject('m31_halo'));
     expect(haloEvents.exposureCleared).toBe(true);
     expect(s.exposure).toBe(0);
+  });
+
+  it('M31 返航信标已建成时，扫描 M51 立即解锁第三章', () => {
+    const s = fresh({ tutorialDone: true });
+    s.cleared.add('m31_solgate');
+    expect(canUnlockM51(s)).toBe(true);
+    const ev = applyReplySuccess(s, findObject('m51'));
+    expect(ev.chapterUnlocked).toBe('m51');
+    expect(ev.m51Locked).toBe(false);
+    expect(s.m51Unlocked).toBe(true);
+  });
+
+  it('海王星 warningAfter：回复成功时返回猎手警告事件，其余目标为 null', () => {
+    const s = fresh({ tutorialDone: true });
+    const neptune = findObject('neptune');
+    const ev = applyReplySuccess(s, neptune);
+    expect(ev.neptuneWarning).toBe(neptune.warningAfter);
+    expect(ev.neptuneWarning).toContain('猎手');
+    expect(applyReplySuccess(s, findObject('mars')).neptuneWarning).toBeNull();
+  });
+
+  it('终章前置：必须同时清除 m31_core 与 m51_bridge', () => {
+    const s = fresh({ tutorialDone: true });
+    expect(getEndingPrerequisites(s)).toEqual({ m31Core: false, m51Bridge: false, ready: false });
+    expect(canAccessEnding(s)).toBe(false);
+    s.cleared.add('m31_core');
+    expect(getEndingPrerequisites(s)).toEqual({ m31Core: true, m51Bridge: false, ready: false });
+    expect(canAccessEnding(s)).toBe(false);
+    s.cleared.add('m51_bridge');
+    expect(getEndingPrerequisites(s)).toEqual({ m31Core: true, m51Bridge: true, ready: true });
+    expect(canAccessEnding(s)).toBe(true);
   });
 
   it('返航信标标记 isReturnGate 事件', () => {
@@ -366,6 +503,35 @@ describe('终章、声纳与辅助规则', () => {
     expect(canUseTreeAssist(s)).toBe(false);
     s.modules.add('chip');
     expect(canUseTreeAssist(s)).toBe(true);
+  });
+
+  it('紧急跃迁落点：在圆周候选点中选离猎手出生点最远的一个', () => {
+    const hunter = { x: -1150, y: -900 };
+    const hunterDist = Math.hypot(hunter.x, hunter.y);
+    // 无论被截断时飞船在哪个方位，落点都应远离重置后的猎手出生点（接近「圆半径 + 猎手到日距离」的理论最大值）。
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const ship = { x: Math.cos(a) * 900, y: Math.sin(a) * 900 };
+      const jump = chooseEmergencyJumpPoint(ship, hunter, 1720);
+      expect(Math.hypot(jump.x, jump.y)).toBeCloseTo(1720, 6);
+      expect(jump.distance).toBeGreaterThan(1720 + hunterDist - 320);
+      // 落点必须远在猎手最大有效目视半径（460 × 1.15 = 529）之外。
+      expect(jump.distance).toBeGreaterThan(460 * 1.15 + 1000);
+    }
+
+    const m31Hunter = { x: -760, y: -480 };
+    const remote = chooseEmergencyJumpPoint({ x: 300, y: -500 }, m31Hunter, 1180);
+    expect(Math.hypot(remote.x, remote.y)).toBeCloseTo(1180, 6);
+    expect(remote.distance).toBeGreaterThan(1180 + 760 - 200);
+    expect(remote.distance).toBeGreaterThan(300 * 1.15 + 1000);
+    // 候选取自固定偏移集合：任意落点与猎手出生点的距离都不小于「离原方向 ±0.65」的历史落点。
+    const fromSpawn = chooseEmergencyJumpPoint({ x: 0, y: 1120 }, m31Hunter, 1180);
+    const legacyAngle = Math.atan2(1120, 0) + 0.65;
+    const legacy = Math.hypot(
+      Math.cos(legacyAngle) * 1180 - m31Hunter.x,
+      Math.sin(legacyAngle) * 1180 - m31Hunter.y
+    );
+    expect(fromSpawn.distance).toBeGreaterThanOrEqual(legacy - 1e-6);
   });
 
   it('辅助闸门：教学 / 芯片提供树辅助，但盲听锁定的会话一律禁用快捷破译与快捷填入', () => {

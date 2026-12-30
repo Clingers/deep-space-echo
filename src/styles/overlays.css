@@ -42,6 +42,25 @@
   flex-direction: column;
   gap: 9px;
 }
+.drawer-settings {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  color: #9fc6c2;
+}
+.drawer-settings input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: #2dd4bf;
+}
+.drawer-setting-val {
+  width: 34px;
+  text-align: right;
+  color: #e6f7f4;
+}
 .card {
   background: rgba(10, 20, 36, 0.78);
   border: 1px solid rgba(45, 212, 191, 0.24);
@@ -68,8 +87,12 @@
   font-size: 11px;
   color: #2dd4bf;
 }
-.mastery-count {
+.mastery-count,
+.drawer-extra-meta {
   color: #fcd34d;
+}
+.drawer-extra-panel {
+  margin-top: 8px;
 }
 .mastery-grid {
   display: flex;
@@ -238,6 +261,71 @@
   font-size: 13px;
   line-height: 1.68;
   color: #c7e6e2;
+}
+.ending-summary {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin: 0 0 16px;
+  text-align: left;
+  font-size: 11px;
+  max-height: 34dvh;
+  overflow-y: auto;
+}
+.summary-item {
+  background: rgba(4, 10, 22, 0.72);
+  border: 1px solid rgba(45, 212, 191, 0.22);
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+.summary-label {
+  display: block;
+  font-size: 9.5px;
+  color: #7ea3aa;
+}
+.summary-val {
+  display: block;
+  margin-top: 1px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #e6f7f4;
+}
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+  margin-top: 6px;
+}
+.ach-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+}
+.ach-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(100, 116, 139, 0.3);
+  border-radius: 8px;
+  padding: 5px 8px;
+  opacity: 0.55;
+}
+.ach-item.unlocked {
+  opacity: 1;
+  border-color: rgba(252, 211, 77, 0.45);
+  background: rgba(40, 28, 6, 0.55);
+}
+.ach-name {
+  font-size: 11px;
+  color: #fcd34d;
+  white-space: nowrap;
+}
+.ach-desc {
+  font-size: 10px;
+  color: #9fc6c2;
+  line-height: 1.4;
 }
 .modal-actions {
   display: flex;
@@ -500,4 +588,137 @@
 }
 #warpOverlay.active {
   opacity: 1;
+}
+
+/* 莫尔斯练习模式：需盖过标题启动遮罩（z-index 90），才能从标题页直接打开 */
+#practiceModal {
+  z-index: 92;
+}
+.practice-card {
+  max-width: 560px;
+  max-height: 92dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  text-align: left;
+  border-color: rgba(45, 212, 191, 0.58);
+  padding: 18px;
+}
+.practice-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.practice-title {
+  margin-bottom: 2px;
+}
+.practice-desc {
+  line-height: 1.6;
+  margin-bottom: 8px;
+}
+.practice-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.practice-tab.is-active {
+  background: rgba(45, 212, 191, 0.24);
+  border-color: #2dd4bf;
+  color: #fff;
+}
+.practice-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 11px;
+  color: #9fc6c2;
+}
+.practice-level {
+  flex: 1;
+  min-width: 150px;
+  width: auto;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+.practice-stage {
+  text-align: center;
+  background: rgba(2, 6, 14, 0.82);
+  border: 1px solid rgba(45, 212, 191, 0.3);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.practice-mode-desc {
+  font-size: 10.5px;
+  color: #7ea3aa;
+  min-height: 14px;
+}
+.practice-prompt {
+  font-size: 44px;
+  font-weight: 800;
+  color: #fcd34d;
+  letter-spacing: 4px;
+  line-height: 1.2;
+  min-height: 54px;
+}
+.practice-code {
+  font-size: 20px;
+  color: #5eead4;
+  letter-spacing: 6px;
+  min-height: 26px;
+}
+.practice-input {
+  font-size: 22px;
+  color: #fff;
+  letter-spacing: 6px;
+  margin: 6px 0;
+  min-height: 28px;
+}
+.practice-feedback {
+  font-size: 12px;
+  min-height: 18px;
+  color: #2dd4bf;
+}
+.practice-feedback.is-wrong {
+  color: #fca5a5;
+}
+.practice-stats {
+  font-size: 10.5px;
+  color: #9fc6c2;
+  margin-top: 4px;
+}
+.practice-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.practice-quick {
+  display: flex;
+  gap: 8px;
+}
+.practice-quick .btn {
+  flex: 1;
+}
+.practice-sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 4px;
+  margin-top: 10px;
+  font-size: 10px;
+  color: #9fc6c2;
+}
+.sheet-item {
+  background: rgba(8, 20, 36, 0.8);
+  border: 1px solid rgba(45, 212, 191, 0.2);
+  border-radius: 6px;
+  padding: 3px 5px;
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+.sheet-item strong {
+  color: #5eead4;
 }

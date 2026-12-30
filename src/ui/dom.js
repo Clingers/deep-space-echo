@@ -22,3 +22,12 @@ export function isMobileView() {
 export function getDefaultZoom() {
   return window.innerWidth <= 640 ? 0.82 : 1.0;
 }
+
+/** 是否开启了系统「减少动态效果」偏好（跳过屏幕震动、粒子与脉冲动画）。 */
+export function prefersReducedMotion() {
+  try {
+    return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  } catch {
+    return false;
+  }
+}

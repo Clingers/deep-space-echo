@@ -32,7 +32,8 @@ export function createHunterState(overrides = {}) {
     active: false,
     x: -1150,
     y: -900,
-    orbitAngle: 2.6,
+    // 初始巡逻角对准猎手出生点方向，避免开局先横穿内太阳系。
+    orbitAngle: Math.atan2(-900, -1150),
     state: 'patrol',
     targetX: 0,
     targetY: 0,
@@ -42,6 +43,26 @@ export function createHunterState(overrides = {}) {
     sweeps: [],
     ...overrides,
   };
+}
+
+/** 本局统计（用于抽屉展示、成就与结局航行总结，随存档持久化）。 */
+export function createStats() {
+  return {
+    sonar: 0,
+    decodeOk: 0,
+    decodeFail: 0,
+    blindOk: 0,
+    reply: 0,
+    warp: 0,
+    decoy: 0,
+    silent: 0,
+    playTime: 0,
+  };
+}
+
+/** 可持久化的偏好设置（静音 / 主音量）。 */
+export function createSettings() {
+  return { muted: false, volume: 0.8 };
 }
 
 /** 返回一份全新的初始游戏状态（所有 Set / 数组 / 嵌套对象都是新引用）。 */
@@ -62,6 +83,10 @@ export function createInitialState({ zoom = 1 } = {}) {
     blindLetters: new Set(),
     modules: new Set(),
     discoveredGates: new Set(),
+    endings: new Set(), // 已达成结局：'HERE' / 'OFF'
+    achievements: new Set(), // 已解锁成就 id
+    stats: createStats(),
+    settings: createSettings(),
     activeGate: null,
     warpCap: 100,
     solarFlareActive: false,
@@ -110,19 +135,25 @@ export function createInitialState({ zoom = 1 } = {}) {
     exposure: 0,
     silentMode: false,
     silentCd: 0, // 解除静默后的传感器冷却（秒）
+    silentPowerDown: 0, // 静默启动后的传感器断电倒计时（>0 时尚未屏蔽猎手）
     coverType: '',
+    hunterCaution: false, // 猎手进入「逼近警告环」但尚未发现飞船
     interceptCount: 0,
     decoy: null,
     decoyCd: 0,
+    flash: null, // 声纳发现时的扩散光环 { x, y, life, max, color }
+    autosaveCd: 5,
     hunter: createHunterState(),
   };
 }
 
 /**
  * 原地重置为初始状态（保持 state 对象引用不变，供已导入它的模块继续使用）。
- * 重新启航与测试共用此函数。
+ * 重新启航与测试共用此函数。玩家的音量 / 静音偏好会保留。
  */
 export function resetGameState(state, { zoom = 1 } = {}) {
+  const settings = state && state.settings ? { ...state.settings } : null;
   Object.assign(state, createInitialState({ zoom }));
+  if (settings) state.settings = settings;
   return state;
 }

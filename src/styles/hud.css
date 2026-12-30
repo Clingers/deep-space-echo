@@ -50,11 +50,22 @@
   color: #a7f3e4;
   white-space: pre-wrap;
 }
+.start-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .start-btn {
   width: 100%;
   padding: 13px;
   font-size: 15px;
   border-radius: 12px;
+}
+.start-btn-ghost {
+  padding: 10px;
+  font-size: 13px;
+  border-color: rgba(45, 212, 191, 0.36);
+  color: #a7f3e4;
 }
 
 /* 左上角 HUD */
@@ -230,6 +241,11 @@
   border-color: rgba(56, 189, 248, 0.65);
   color: #7dd3fc;
   background: rgba(6, 22, 38, 0.92);
+}
+.warn-caution {
+  border-color: rgba(252, 211, 77, 0.65);
+  color: #fde68a;
+  background: rgba(40, 28, 6, 0.92);
 }
 
 /* 底部操作栏 */
@@ -414,4 +430,9 @@
   border: 1px solid rgba(45, 212, 191, 0.55);
   color: var(--text);
   text-align: center;
+}
+#toast.unlock .inner {
+  border-color: #fcd34d;
+  color: #fef3c7;
+  animation: toastUnlock 0.9s ease;
 }

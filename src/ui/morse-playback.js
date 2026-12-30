@@ -2,7 +2,8 @@
 import { $ } from './dom.js';
 import { state } from '../core/store.js';
 import { MORSE_MAP, REV_MAP, TREE_NODES, TREE_MAP } from '../core/morse.js';
-import { AudioSys } from '../systems/audio.js';
+import { isSignalNoisy } from '../core/rules.js';
+import { AudioSys, getSignalTimbre } from '../systems/audio.js';
 
 /** 中止当前播放：令牌自增让所有已排队的回调失效，并清空定时器。 */
 export function cancelPlayback() {
@@ -159,7 +160,9 @@ export function playObjectLoop(obj) {
   const letters = obj.rx.toUpperCase().split('');
   const dot = Math.round(1200 / (obj.wpm || 12));
   const dash = dot * 3;
-  const noisy = (state.inStorm || state.ringNoiseActive) && !state.modules.has('filter');
+  // 噪声干扰：太阳系磁暴 / 小行星带杂音、金星浓密硫酸云（未装滤波模块时生效）。
+  const noisy = isSignalNoisy(state, obj);
+  const timbre = getSignalTimbre(obj);
   const volBase = noisy ? 0.08 : 0.19;
   let t = 160;
 
@@ -182,7 +185,7 @@ export function playObjectLoop(obj) {
       state.timers.push(
         setTimeout(() => {
           if (state.playbackToken !== token) return;
-          AudioSys.beep(obj.freq, dur / 1000, volBase, 0, noisy ? 1100 : 2600);
+          AudioSys.beep(obj.freq, dur / 1000, volBase, 0, noisy ? 900 : 2600, timbre);
           state.signalPulse = 1;
           $('commLed').classList.add('cyan');
           renderTree(snap, false);

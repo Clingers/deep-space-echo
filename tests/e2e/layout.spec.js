@@ -7,6 +7,7 @@ import {
   rectOf,
   rectsOverlap,
   startGame,
+  unlockEndingPrereqs,
 } from './helpers.js';
 
 async function boxesOf(page, selectors) {
@@ -93,7 +94,8 @@ test.describe('界面布局与可访问性', () => {
     expect(boxes['#commPanel'].top).toBeGreaterThanOrEqual(boxes['#hudLeft'].bottom - 0.5);
     expect(boxes['#commPanel'].bottom).toBeLessThanOrEqual(boxes['#bottomLeftStack'].top + 0.5);
 
-    // 长文案目标（地球终章）也不溢出
+    // 长文案目标（地球终章）也不溢出；先写入终章前置（M31 双核灯塔 + M51 潮汐观测站）
+    await unlockEndingPrereqs(page);
     await openCommById(page, 'earth');
     await expect(page.locator('#phaseDecode')).toBeVisible();
     boxes = await boxesOf(page, selectors);

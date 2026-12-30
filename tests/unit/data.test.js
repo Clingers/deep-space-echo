@@ -85,8 +85,8 @@ describe('内容数据不变量', () => {
     }
   });
 
-  it('探测器模块与 MODULES 表一一对应', () => {
-    expect(Object.keys(MODULES)).toHaveLength(4);
+  it('探测器模块与 MODULES 表一一对应，第五模块由 M51 遗迹发放', () => {
+    expect(Object.keys(MODULES)).toEqual(['antenna', 'filter', 'chip', 'warp', 'phase']);
     const seen = new Set();
     for (const probe of PROBES) {
       expect(probe.isProbe).toBe(true);
@@ -97,6 +97,13 @@ describe('内容数据不变量', () => {
       expect(seen.has(probe.moduleId)).toBe(false);
       seen.add(probe.moduleId);
     }
+    // 第五模块「潮汐谐振器」不在太阳系探测器里，而是 M51 潮汐引力桥观测站的奖励。
+    expect(seen.size).toBe(4);
+    const bridge = M51_BODIES.find((m) => m.id === 'm51_bridge');
+    expect(bridge.moduleId).toBe('phase');
+    expect(MODULES.phase).toMatchObject({ id: 'phase', name: bridge.moduleName });
+    expect(MODULES.phase.name).toContain('潮汐谐振器');
+    expect(MODULES.phase.desc).toContain('静默断电');
   });
 
   it('星系 / 遗迹的分章标记正确', () => {

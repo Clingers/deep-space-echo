@@ -1,5 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { attachErrorCollector, completeTutorial, grantModule, openCommById, startGame } from './helpers.js';
+import {
+  attachErrorCollector,
+  completeTutorial,
+  grantModule,
+  openCommById,
+  startGame,
+  unlockEndingPrereqs,
+} from './helpers.js';
 
 test.describe('重新启航回归测试', () => {
   test('终章弹窗点「重新启航」：整局状态、浮层、按钮与星空全部复位，游戏循环继续运行', async ({ page }) => {
@@ -26,7 +33,8 @@ test.describe('重新启航回归测试', () => {
     await expect(page.locator('#choiceGrid')).toBeVisible();
     await expect(page.locator('#btnQuickDecode')).toBeVisible();
 
-    // 下一条信号地球在打开面板时锁定为盲听：无选项、无快捷填入，必须手动输入
+    // 下一条信号地球在打开面板时锁定为盲听：无选项、无快捷填入，必须手动输入（先满足终章前置）
+    await unlockEndingPrereqs(page);
     await openCommById(page, 'earth');
     await expect(page.locator('#commTitle')).toHaveText('09 地球（终章）');
     await expect(page.locator('#rxMorseStrip')).toHaveClass(/blind-hidden-box/);
@@ -106,7 +114,7 @@ test.describe('重新启航回归测试', () => {
     await expect(page.locator('#hudMode')).toHaveText('指引阶段');
     await expect(page.locator('#hudMode')).not.toHaveClass(/tag-amber|tag-violet|tag-red/);
     await expect(page.locator('#hudProgress')).toHaveText('已揭晓 0/10');
-    await expect(page.locator('#hudProbe')).toHaveText('模块 0/4');
+    await expect(page.locator('#hudProbe')).toHaveText('模块 0/5');
     await expect(page.locator('#hudGalaxy')).toHaveText('星系 0/6');
     await expect(page.locator('#hudTargetName')).toHaveText('未知信标 · 引导中');
     await expect(page.locator('#hudHunterState')).toBeHidden();
@@ -117,9 +125,11 @@ test.describe('重新启航回归测试', () => {
     await expect(page.locator('#btnDecoy')).toBeHidden();
     await expect(page.locator('#btnDecoy')).toBeEnabled();
     await expect(page.locator('#warpCapWrap')).toBeHidden();
-    for (const id of ['#modAntenna', '#modFilter', '#modChip', '#modWarp']) {
+    for (const id of ['#modAntenna', '#modFilter', '#modChip', '#modWarp', '#modPhase']) {
       await expect(page.locator(id)).not.toHaveClass(/active/);
     }
+    await expect(page.locator('#practiceModal')).toBeHidden();
+    await expect(page.locator('#startOverlay')).toBeHidden();
     await expect(page.locator('#btnSilent')).not.toHaveClass(/btn-silent-on/);
     await expect(page.locator('#btnSilent')).toContainText('静默');
     await expect(page.locator('#btnSilent')).toBeEnabled(); // 静默冷却也随重新启航清零
@@ -241,7 +251,7 @@ test.describe('重新启航回归测试', () => {
         state: 'patrol',
         x: -1150,
         y: -900,
-        orbitAngle: 2.6,
+        orbitAngle: Math.atan2(-900, -1150),
         sweepCd: 11,
         sweeps: 0,
       },

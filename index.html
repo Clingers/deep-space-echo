@@ -22,10 +22,21 @@
         <h1 id="startTitle" class="start-title">深空回声：不要回答</h1>
         <div class="terminal-box mono">
           [系统日志 · 2089] 监听船 ECHO-04 已在柯伊伯带边缘苏醒。 • 完整太阳系 10 大天体 + 6 个河外已知星系 +
-          4 座星际穿梭门； • 严格星系解锁：在太阳系破译 M31 / M51 后方可跃迁进入新篇章； •
-          黑暗森林法则：静默降温（解除后有冷却）；盲听需在信号出现前开启，破译成功清零暴露并获黄金印章。
+          4 座星际穿梭门 + 5 个可回收模块； • 严格星系解锁：先破译 M31 并建立返航信标，才能解锁 M51；完成
+          M31「双核灯塔」与 M51「潮汐观测站」后方可开启地球终章； • 黑暗森林法则：静默有 1
+          秒断电与冷却；盲听需在信号出现前开启，破译成功清零暴露并获黄金印章。
         </div>
-        <button id="btnStart" type="button" class="btn btn-cyan start-btn">启动观测站 · 进入未知星域</button>
+        <div class="start-actions">
+          <button id="btnStart" type="button" class="btn btn-cyan start-btn">
+            启动观测站 · 进入未知星域
+          </button>
+          <button id="btnContinue" type="button" class="btn btn-amber start-btn hidden">
+            继续上次航行 · 读取本地存档
+          </button>
+          <button id="btnPractice" type="button" class="btn start-btn start-btn-ghost">
+            🎧 莫尔斯练习模式 · 新手先学点划
+          </button>
+        </div>
       </div>
     </div>
 
@@ -34,7 +45,7 @@
       <div class="hud-tags">
         <span id="hudMode" class="tag mono">指引阶段</span>
         <span id="hudProgress" class="tag tag-muted mono">已揭晓 0/10</span>
-        <span id="hudProbe" class="tag tag-amber mono">模块 0/4</span>
+        <span id="hudProbe" class="tag tag-amber mono">模块 0/5</span>
         <span id="hudGalaxy" class="tag tag-violet mono">星系 0/6</span>
         <span id="hudHunterState" class="tag tag-muted mono hidden">猎手潜伏</span>
       </div>
@@ -60,6 +71,9 @@
     <!-- 顶部环境与猎手警告 -->
     <div id="topWarnStack" aria-live="polite">
       <div id="hunterWarn" class="panel warn-pill warn-red mono hidden">⚠ 位置暴露！暗影猎手正在高速逼近</div>
+      <div id="hunterNearWarn" class="panel warn-pill warn-caution mono hidden">
+        ⚠ 猎手正在逼近 · 降低暴露值、静默或进入掩护区
+      </div>
       <div id="coverWarn" class="panel warn-pill warn-cover mono hidden">✦ 掩护中 · 屏蔽猎手扫描</div>
       <div id="stormWarn" class="panel warn-pill warn-red mono hidden">
         ⚠ 强辐射磁暴干扰区 · 信号信噪比下降
@@ -73,6 +87,7 @@
         <div class="mono hint-inline minimap-hint">左键航点 · 右键标记 · 声纳驱雾</div>
       </div>
       <div class="minimap-actions">
+        <button id="btnPracticeHud" type="button" class="btn mono btn-mute">🎧 练习模式</button>
         <button
           id="btnBlindMode"
           type="button"
@@ -99,6 +114,7 @@
           <span id="modFilter" class="mod-pill">滤波+诱饵</span>
           <span id="modChip" class="mod-pill">解码芯片</span>
           <span id="modWarp" class="mod-pill">曲率加速</span>
+          <span id="modPhase" class="mod-pill">潮汐谐振</span>
         </div>
         <div id="navIndicator" class="panel mono">
           <div id="navArrow" class="arrow-badge">➤</div>
@@ -139,12 +155,24 @@
           <div class="comm-head-text">
             <strong id="commTitle" class="comm-title">天体</strong>
             <span id="commMeta" class="comm-meta mono">载波 520Hz</span>
+            <span id="commThreat" class="comm-threat mono">猎手未上线</span>
           </div>
         </div>
-        <button id="btnCloseComm" type="button" class="btn btn-sm">返回航行</button>
+        <div class="comm-head-actions">
+          <button
+            id="btnCommSilent"
+            type="button"
+            class="btn btn-sm comm-silent-btn"
+            title="在通信面板内直接切换静默（触屏与桌面通用）"
+          >
+            ☾ 静默
+          </button>
+          <button id="btnCloseComm" type="button" class="btn btn-sm">返回航行</button>
+        </div>
       </div>
 
       <div id="commStory" class="comm-story"></div>
+      <div id="commNoiseWarn" class="noise-warn mono hidden"></div>
       <canvas id="scopeCanvas" width="380" height="56" aria-label="信号示波器"></canvas>
 
       <div class="tree-head">
@@ -263,6 +291,12 @@
         <strong class="drawer-title">星际日志 &amp; 天文档案</strong>
         <button id="btnCloseDrawer" type="button" class="btn btn-sm">关闭</button>
       </div>
+      <div id="drawerSettings" class="drawer-settings mono">
+        <label for="volumeRange" class="drawer-setting-label">主音量</label>
+        <input id="volumeRange" type="range" min="0" max="100" step="1" value="80" aria-label="主音量" />
+        <span id="volumeVal" class="drawer-setting-val">80%</span>
+        <button id="btnDrawerPractice" type="button" class="btn btn-xs">🎧 练习模式</button>
+      </div>
       <div id="drawerBody" class="drawer-body"></div>
     </aside>
 
@@ -272,6 +306,7 @@
         <div id="endIcon" class="end-icon">✦</div>
         <h2 id="endTitle" class="end-title">终章</h2>
         <p id="endStory" class="end-story"></p>
+        <div id="endingSummary" class="ending-summary mono"></div>
         <div class="modal-actions">
           <button id="btnKeepExplore" type="button" class="btn modal-btn">继续自由探索</button>
           <button id="btnRestart" type="button" class="btn btn-amber modal-btn">重新启航</button>
@@ -332,6 +367,60 @@
             收入星际图鉴并继续
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- 莫尔斯练习模式（不消耗暴露值、不惊动猎手、不写入存档） -->
+    <div
+      id="practiceModal"
+      class="modal-bg hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="practiceTitle"
+    >
+      <div class="panel modal-card practice-card">
+        <div class="practice-head">
+          <div>
+            <div class="gate-kicker mono">MORSE TRAINING · 零风险练习舱</div>
+            <h2 id="practiceTitle" class="gate-title practice-title">莫尔斯练习模式</h2>
+          </div>
+          <button id="btnClosePractice" type="button" class="btn btn-sm">返回</button>
+        </div>
+        <p class="gate-desc practice-desc">
+          短按（&lt;210ms）是点 ·，长按（≥210ms）是划 —；松开 0.9
+          秒后自动判定。按住空格或下方电键，也可以用「点 /
+          划」按钮直接输入。练习不会增加暴露值，也不会惊动猎手。
+        </p>
+        <div class="practice-tabs" role="tablist" aria-label="练习模式">
+          <button type="button" class="btn btn-sm practice-tab is-active" data-mode="copy">认字母跟敲</button>
+          <button type="button" class="btn btn-sm practice-tab" data-mode="listen">听音辨字</button>
+          <button type="button" class="btn btn-sm practice-tab" data-mode="free">自由敲击</button>
+        </div>
+        <div class="practice-toolbar mono">
+          <label for="practiceLevel" class="practice-level-label">字母范围</label>
+          <select id="practiceLevel" class="text-input mono practice-level"></select>
+          <button id="btnPracticeReplay" type="button" class="btn btn-xs">↻ 重播示范</button>
+          <button id="btnPracticeSkip" type="button" class="btn btn-xs">跳过本题</button>
+        </div>
+        <div class="practice-stage mono" aria-live="polite">
+          <div id="practiceModeDesc" class="practice-mode-desc"></div>
+          <div id="practicePrompt" class="practice-prompt">E</div>
+          <div id="practicePromptCode" class="practice-code">·</div>
+          <div id="practiceInput" class="practice-input">_</div>
+          <div id="practiceFeedback" class="practice-feedback"></div>
+          <div id="practiceStats" class="practice-stats">正确 0 · 错误 0 · 连对 0 · 最佳 0</div>
+        </div>
+        <div class="practice-keys">
+          <button id="practiceKey" type="button" class="copper-key practice-key">
+            按住敲击练习电键<span class="kb-hint">（或空格）</span>
+          </button>
+          <div class="practice-quick">
+            <button id="btnPracticeDot" type="button" class="btn">点 ·</button>
+            <button id="btnPracticeDash" type="button" class="btn">划 —</button>
+            <button id="btnPracticeClear" type="button" class="btn">清空</button>
+          </div>
+        </div>
+        <div id="practiceSheet" class="practice-sheet mono" aria-label="莫尔斯字母对照表"></div>
       </div>
     </div>
 

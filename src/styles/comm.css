@@ -40,6 +40,36 @@
 .comm-head-text {
   min-width: 0;
 }
+.comm-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.comm-silent-btn.btn-silent-on {
+  border-color: rgba(56, 189, 248, 0.75);
+  color: #7dd3fc;
+  background: rgba(8, 47, 73, 0.92);
+}
+.comm-silent-btn:disabled {
+  opacity: 0.6;
+}
+.comm-threat {
+  display: block;
+  font-size: 9.5px;
+  color: #9fc6c2;
+  margin-top: 1px;
+  white-space: nowrap;
+}
+.noise-warn {
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(252, 211, 77, 0.42);
+  color: #fde68a;
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
 .comm-title {
   font-size: 14px;
   color: #fff;

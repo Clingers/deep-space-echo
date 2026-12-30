@@ -3,6 +3,8 @@ import { createInitialAngles, createInitialState, resetGameState } from '../../s
 import { ALL_OBJECTS, WARP_GATES, BODIES } from '../../src/data/index.js';
 
 /** 旧版单文件 STATE 的全部字段（回归清单：重构后一个都不能少）。 */
+const HUNTER_ORBIT_ANGLE = Math.atan2(-900, -1150);
+
 const LEGACY_STATE_KEYS = [
   'gameState',
   'universe',
@@ -75,6 +77,14 @@ describe('createInitialState', () => {
       'sessionBlind',
       'txAutofilled',
       'silentCd',
+      'silentPowerDown',
+      'hunterCaution',
+      'stats',
+      'settings',
+      'endings',
+      'achievements',
+      'flash',
+      'autosaveCd',
     ]) {
       expect(s, `缺少字段 ${key}`).toHaveProperty(key);
     }
@@ -96,19 +106,37 @@ describe('createInitialState', () => {
     expect(s.blindFailed.size).toBe(0);
     expect(s.txAutofilled).toBe(false);
     expect(s.silentCd).toBe(0);
+    expect(s.silentPowerDown).toBe(0);
+    expect(s.hunterCaution).toBe(false);
     expect(s.interceptCount).toBe(0);
+    expect(s.endings.size).toBe(0);
+    expect(s.achievements.size).toBe(0);
+    expect(s.stats).toMatchObject({
+      sonar: 0,
+      decodeOk: 0,
+      decodeFail: 0,
+      blindOk: 0,
+      reply: 0,
+      playTime: 0,
+    });
+    expect(s.settings).toEqual({ muted: false, volume: 0.8 });
+    expect(s.flash).toBeNull();
+    expect(s.autosaveCd).toBe(5);
     expect(s.ship).toMatchObject({ x: 0, y: 1720, vx: 0, vy: 0, scanCd: 0, scanMax: 1.1 });
     expect(s.cam).toMatchObject({ x: 0, y: 1720, zoom: 1 });
     expect(s.hunter).toMatchObject({
       active: false,
       x: -1150,
       y: -900,
-      orbitAngle: 2.6,
+      orbitAngle: HUNTER_ORBIT_ANGLE,
       state: 'patrol',
       huntTimer: 0,
       sweepCd: 11,
       sweeps: [],
     });
+    // 猎手初始巡逻角对准出生点方向（第 3 象限），不再从内太阳系横穿。
+    expect(Math.cos(s.hunter.orbitAngle)).toBeCloseTo(-1150 / Math.hypot(1150, 900), 6);
+    expect(Math.sin(s.hunter.orbitAngle)).toBeCloseTo(-900 / Math.hypot(1150, 900), 6);
     expect(s.asteroids).toHaveLength(120);
     expect(s.starsFar).toEqual([]);
     expect(s.keys).toEqual({});
@@ -205,6 +233,14 @@ describe('resetGameState（重新启航回归测试）', () => {
     s.exposure = 77;
     s.silentMode = true;
     s.silentCd = 4.5;
+    s.silentPowerDown = 0.6;
+    s.hunterCaution = true;
+    s.endings.add('HERE');
+    s.achievements.add('first_signal');
+    s.stats.sonar = 9;
+    s.stats.playTime = 123;
+    s.flash = { x: 1, y: 2, life: 0.3, max: 0.5, color: '#fff' };
+    s.autosaveCd = 1;
     s.coverType = 'storm';
     s.interceptCount = 3;
     s.decoy = { x: 10, y: 20, life: 8 };
@@ -291,6 +327,13 @@ describe('resetGameState（重新启航回归测试）', () => {
     expect(s.exposure).toBe(0);
     expect(s.silentMode).toBe(false);
     expect(s.silentCd).toBe(0);
+    expect(s.silentPowerDown).toBe(0);
+    expect(s.hunterCaution).toBe(false);
+    expect(s.endings.size).toBe(0);
+    expect(s.achievements.size).toBe(0);
+    expect(s.stats).toMatchObject({ sonar: 0, playTime: 0 });
+    expect(s.flash).toBeNull();
+    expect(s.autosaveCd).toBe(5);
     expect(s.coverType).toBe('');
     expect(s.interceptCount).toBe(0);
     expect(s.decoy).toBeNull();
@@ -301,7 +344,7 @@ describe('resetGameState（重新启航回归测试）', () => {
       active: false,
       x: -1150,
       y: -900,
-      orbitAngle: 2.6,
+      orbitAngle: HUNTER_ORBIT_ANGLE,
       state: 'patrol',
       targetX: 0,
       targetY: 0,
@@ -323,6 +366,18 @@ describe('resetGameState（重新启航回归测试）', () => {
     expect([...ALL_OBJECTS, ...WARP_GATES].every((o) => s.angles[o.id] === o.angle)).toBe(true);
     expect(s.asteroids).not.toBe(oldAsteroids);
     expect(s.asteroids).toHaveLength(120);
+  });
+
+  it('resetGameState 保留玩家的音量 / 静音偏好设置（偏好与单局进度分离）', () => {
+    const s = createInitialState();
+    s.settings.muted = true;
+    s.settings.volume = 0.35;
+    resetGameState(s);
+    expect(s.settings).toEqual({ muted: true, volume: 0.35 });
+    expect(s.settings).not.toBe(createInitialState().settings);
+    s.settings.muted = false;
+    // 重置出的新 settings 与新一局默认对象不共享引用
+    expect(createInitialState().settings.muted).toBe(false);
   });
 
   it('连续重置两次结果一致，且不与上一次的容器共享引用', () => {

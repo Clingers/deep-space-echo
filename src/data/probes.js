@@ -1,9 +1,14 @@
-// 4 个可回收模块的深空探测器（太阳系）。
+// 5 个可回收模块：太阳系 4 个深空探测器 + M51「潮汐引力桥观测站」的潮汐谐振器。
 export const MODULES = {
   antenna: { id: 'antenna', name: '深空监听天线', desc: '声纳与驱雾半径 +35%，扫描暴露 -25%' },
-  filter: { id: 'filter', name: '滤波与声波诱饵', desc: '削弱环境杂音，并解锁抛射假信标引开猎手' },
+  filter: {
+    id: 'filter',
+    name: '滤波与声波诱饵',
+    desc: '削弱磁暴 / 小行星带 / 金星硫酸云杂音，并解锁抛射假信标引开猎手',
+  },
   chip: { id: 'chip', name: '自动解码芯片', desc: '正式探索中随时可展开/收起 SVG 二叉树辅助' },
   warp: { id: 'warp', name: '曲率加速器', desc: '按住 Shift 或拉满摇杆启动 2.2x 超曲率巡航' },
+  phase: { id: 'phase', name: '潮汐谐振器', desc: '静默断电 1.0s→0.4s，解除静默后的冷却 6s→3s' },
 };
 
 export const PROBES = [
@@ -56,7 +61,7 @@ export const PROBES = [
     isProbe: true,
     moduleId: 'filter',
     moduleName: '滤波与声波诱饵',
-    moduleDesc: '削弱环境杂音，并解锁抛射假信标引开猎手',
+    moduleDesc: '削弱磁暴 / 小行星带 / 金星硫酸云杂音，并解锁抛射假信标引开猎手',
     orbit: 1110,
     angle: 0.99,
     speed: 0.0065,

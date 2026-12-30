@@ -11,6 +11,9 @@ export const M51_BODIES = [
     speed: 0.014,
     radius: 24,
     color: '#f472b6',
+    moduleId: 'phase',
+    moduleName: '潮汐谐振器',
+    moduleDesc: '静默断电 1.0s→0.4s，解除静默后的冷却 6s→3s',
     freq: 790,
     wpm: 13,
     rx: 'TIDE',
@@ -18,7 +21,7 @@ export const M51_BODIES = [
     txDisplay: 'WAVE',
     choices: ['TIDE', 'TIME', 'STAR'],
     story:
-      '[伴星引力潮汐日志] NGC 5195 的引力将两座星系的恒星拉成一条光桥。观测站留下最后一句记录：「TIDE」。回复 WAVE 校准潮汐脉冲。',
+      '[伴星引力潮汐日志] NGC 5195 的引力将两座星系的恒星拉成一条光桥。观测站留下最后一句记录：「TIDE」。回复 WAVE 校准潮汐脉冲，可回收【潮汐谐振器】。',
     trivia: 'M51 与伴星 NGC 5195 之间由一条绵延数万光年的恒星与气体“潮汐桥”紧密相连。',
   },
   {

@@ -96,6 +96,32 @@ export async function grantModule(page, moduleId) {
   }, moduleId);
 }
 
+/**
+ * 直接写入终章前置（M31「双核灯塔」+ M51「潮汐引力桥观测站」），
+ * 供不关心前置流程的终章 / 布局用例跳过两章完整流程。
+ */
+export async function unlockEndingPrereqs(page) {
+  await page.evaluate(() => {
+    const s = window.__game.state;
+    s.cleared.add('m31_core');
+    s.cleared.add('m51_bridge');
+    window.__game.actions.refreshUI();
+  });
+}
+
+/** 读取当前写入 localStorage 的存档 / 设置（便于断言持久化）。 */
+export async function readStored(page, key) {
+  return page.evaluate((k) => {
+    const raw = localStorage.getItem(k);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return raw;
+    }
+  }, key);
+}
+
 /** 按住铜制电键 ms 毫秒后松开（真实鼠标指针事件）。 */
 export async function holdCopperKey(page, ms) {
   const key = page.locator('#copperKey');

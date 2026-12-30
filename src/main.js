@@ -4,7 +4,9 @@ import { $ } from './ui/dom.js';
 import { state } from './core/store.js';
 import { findObject } from './data/index.js';
 import { getPos } from './core/geometry.js';
-import { buildStarfield, restartGame, startGame, triggerSonar } from './game.js';
+import { buildStarfield, continueGame, restartGame, startGame, triggerSonar } from './game.js';
+import { AudioSys } from './systems/audio.js';
+import { hasSave, readSettings, saveGame } from './core/save.js';
 import { initWorldRenderer, resizeWorldCanvas, drawWorld } from './systems/render-world.js';
 import { initMinimapRenderer, drawMinimap } from './systems/render-minimap.js';
 import { initScopeRenderer } from './ui/scope.js';
@@ -14,7 +16,7 @@ import { warpToUniverse } from './systems/warp.js';
 import { openArchiveCard } from './ui/archive.js';
 import { openComm } from './ui/comm.js';
 import { refreshUI } from './ui/hud.js';
-import { renderTree } from './ui/morse-playback.js';
+import { cancelPlayback, playObjectLoop, renderTree } from './ui/morse-playback.js';
 import { getScanRadius } from './core/rules.js';
 
 function reportError(text) {
@@ -49,6 +51,7 @@ function setupDevHook() {
     state,
     actions: {
       start: startGame,
+      continue: continueGame,
       restart: restartGame,
       sonar: triggerSonar,
       warpToUniverse,
@@ -88,6 +91,36 @@ function setupDevHook() {
   };
 }
 
+/** 把本地保存的音量 / 静音设置同步到音频引擎与界面。 */
+export function applySettingsToAudio() {
+  const s = readSettings();
+  state.settings = { ...state.settings, ...s };
+  AudioSys.setVolume(state.settings.volume);
+  AudioSys.setMuted(state.settings.muted);
+  const muteBtn = $('btnMute');
+  if (muteBtn) muteBtn.textContent = '音效: ' + (state.settings.muted ? '关' : '开');
+  const range = $('volumeRange');
+  if (range) range.value = String(Math.round(state.settings.volume * 100));
+  const val = $('volumeVal');
+  if (val) val.textContent = `${Math.round(state.settings.volume * 100)}%`;
+}
+
+/** 页面切到后台时暂停音频与电码播放，回到前台恢复（避免后台持续发声）。 */
+function bindVisibilityAudio() {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (state.gameState === 'explore' || state.gameState === 'decode' || state.gameState === 'reply') {
+        saveGame(state);
+      }
+      cancelPlayback();
+      AudioSys.pauseForBackground();
+    } else {
+      AudioSys.resumeFromBackground();
+      if (state.activeObj && state.gameState === 'decode') playObjectLoop(state.activeObj);
+    }
+  });
+}
+
 function boot() {
   initWorldRenderer();
   initMinimapRenderer();
@@ -96,11 +129,15 @@ function boot() {
   buildStarfield();
   resetFog();
   renderTree('', false);
+  applySettingsToAudio();
   refreshUI();
   drawWorld();
   drawMinimap();
   bindInput();
   setupDevHook();
+  bindVisibilityAudio();
+  // 有本地存档时在标题页显示「继续上次航行」。
+  if (hasSave()) $('btnContinue')?.classList.remove('hidden');
 }
 
 boot();

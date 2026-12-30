@@ -6,8 +6,21 @@ import { MINI_SIZE, getUniverse } from '../core/chapters.js';
 import { canUseAssist } from '../core/rules.js';
 import { showToast } from '../ui/feedback.js';
 import { AudioSys } from './audio.js';
-import { startGame, restartGame, triggerSonar } from '../game.js';
+import { continueGame, startGame, restartGame, triggerSonar } from '../game.js';
+import { writeSettings } from '../core/save.js';
 import { deployDecoy, refreshUI, syncCommPanelBounds, toggleSilentMode } from '../ui/hud.js';
+import {
+  clearPracticeInput,
+  closePractice,
+  inputPracticeSymbol,
+  openPractice,
+  practiceKeyDown,
+  practiceKeyUp,
+  replayPracticeDemo,
+  setPracticeLevel,
+  setPracticeMode,
+  skipPractice,
+} from '../ui/practice.js';
 import {
   autoFillTx,
   backspaceTx,
@@ -60,8 +73,10 @@ export function bindInput() {
 
   // ---- 按钮 ----
   on('btnStart', 'click', startGame);
+  on('btnContinue', 'click', continueGame);
   on('btnSonar', 'click', triggerSonar);
   on('btnSilent', 'click', () => toggleSilentMode());
+  on('btnCommSilent', 'click', () => toggleSilentMode());
   on('btnDecoy', 'click', deployDecoy);
   on('btnWarpGate', 'click', openGateModal);
   on('btnCloseGate', 'click', () => $('gateModal').classList.add('hidden'));
@@ -69,7 +84,18 @@ export function bindInput() {
   on('btnEnterM31FromCard', 'click', () => warpToUniverse('m31'));
   on('btnEnterM51FromCard', 'click', () => warpToUniverse('m51'));
   on('btnMute', 'click', () => {
-    $('btnMute').textContent = '音效: ' + (AudioSys.toggleMute() ? '关' : '开');
+    const muted = AudioSys.toggleMute();
+    state.settings.muted = muted;
+    $('btnMute').textContent = '音效: ' + (muted ? '关' : '开');
+    writeSettings(state.settings);
+  });
+  on('volumeRange', 'input', (e) => {
+    const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+    state.settings.volume = pct / 100;
+    AudioSys.setVolume(state.settings.volume);
+    const val = $('volumeVal');
+    if (val) val.textContent = `${pct}%`;
+    writeSettings(state.settings);
   });
   on('btnDrawer', 'click', openDrawer);
   on('btnCloseDrawer', 'click', () => $('drawer').classList.remove('open'));
@@ -77,6 +103,26 @@ export function bindInput() {
   on('btnRestart', 'click', restartGame);
   on('btnCloseArchive', 'click', closeArchiveCard);
   on('btnCloseComm', 'click', closeComm);
+
+  // ---- 莫尔斯练习模式 ----
+  on('btnPractice', 'click', openPractice);
+  on('btnPracticeHud', 'click', openPractice);
+  on('btnDrawerPractice', 'click', openPractice);
+  on('btnClosePractice', 'click', closePractice);
+  document.querySelectorAll('.practice-tab').forEach((tab) => {
+    tab.addEventListener('click', () => setPracticeMode(tab.getAttribute('data-mode') || 'copy'));
+  });
+  on('practiceLevel', 'change', (e) => setPracticeLevel(e.target.value));
+  on('btnPracticeReplay', 'click', replayPracticeDemo);
+  on('btnPracticeSkip', 'click', skipPractice);
+  on('btnPracticeDot', 'click', () => inputPracticeSymbol('.'));
+  on('btnPracticeDash', 'click', () => inputPracticeSymbol('-'));
+  on('btnPracticeClear', 'click', clearPracticeInput);
+  on('practiceKey', 'pointerdown', (e) => {
+    e.preventDefault();
+    practiceKeyDown();
+  });
+  on('practiceKey', 'contextmenu', (e) => e.preventDefault());
 
   // ---- 通信面板：破译 ----
   on('btnBlindMode', 'click', () => toggleBlindMode());
@@ -106,9 +152,11 @@ export function bindInput() {
   on('copperKey', 'contextmenu', (e) => e.preventDefault());
 
   window.addEventListener('pointerup', () => {
+    if (state.gameState === 'practice') practiceKeyUp();
     if (state.keyDown) txUp();
   });
   window.addEventListener('pointercancel', () => {
+    if (state.gameState === 'practice') practiceKeyUp();
     if (state.keyDown) txUp();
     resetJoystick();
   });
@@ -194,6 +242,16 @@ export function bindInput() {
   // ---- 键盘 ----
   window.addEventListener('keydown', (e) => {
     const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+    // 练习模式：空格 = 按住练习电键，Esc = 返回；不写入游戏按键状态，也不触发声纳 / 发报。
+    if (state.gameState === 'practice') {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (!e.repeat) practiceKeyDown();
+      } else if (e.code === 'Escape' && !e.repeat) {
+        closePractice();
+      }
+      return;
+    }
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     state.keys[e.code] = true;
     // 破译 / 发报面板打开时也允许 Q 静默：猎手巡逻经过时玩家必须能第一时间隐蔽。
@@ -214,6 +272,11 @@ export function bindInput() {
     }
   });
   window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space' && state.gameState === 'practice') {
+      e.preventDefault();
+      practiceKeyUp();
+      return;
+    }
     state.keys[e.code] = false;
     if (e.code === 'Space' && state.keyDown) {
       e.preventDefault();
@@ -225,6 +288,7 @@ export function bindInput() {
   window.addEventListener('blur', () => {
     state.keys = {};
     resetJoystick();
+    if (state.gameState === 'practice') practiceKeyUp();
     if (state.keyDown) txUp();
   });
 

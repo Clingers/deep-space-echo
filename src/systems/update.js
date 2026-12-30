@@ -1,8 +1,10 @@
 // 每帧主循环逻辑：轨道推进、飞船操控、掩护区、猎人、声纳探测与 UI 轻量刷新。
-import { $, vibrate, getDefaultZoom } from '../ui/dom.js';
+import { $, vibrate, getDefaultZoom, prefersReducedMotion } from '../ui/dom.js';
 import { state } from '../core/store.js';
 import { getUniverse } from '../core/chapters.js';
 import { getPos } from '../core/geometry.js';
+import { saveGame } from '../core/save.js';
+import { showToast } from '../ui/feedback.js';
 import {
   addExposure,
   EXPOSURE_BOOST_RATE,
@@ -56,6 +58,39 @@ function advanceOrbits(dt) {
   }
 }
 
+function applyEnvironmentForces(dt) {
+  const universe = getUniverse(state.universe);
+  const ship = state.ship;
+  if (universe.mechanic === 'gravityWell' && universe.gravityWells) {
+    for (const well of universe.gravityWells) {
+      const dx = well.x - ship.x;
+      const dy = well.y - ship.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1 && dist < well.r) {
+        const accel = well.pull * (1 - dist / well.r);
+        ship.vx += (dx / dist) * accel * dt;
+        ship.vy += (dy / dist) * accel * dt;
+        break;
+      }
+    }
+  }
+  if (universe.mechanic === 'tidalStream' && universe.tidal) {
+    const t = universe.tidal;
+    const sx = t.to.x - t.from.x;
+    const sy = t.to.y - t.from.y;
+    const len2 = sx * sx + sy * sy;
+    const u = Math.max(0, Math.min(1, ((ship.x - t.from.x) * sx + (ship.y - t.from.y) * sy) / len2));
+    const px = t.from.x + sx * u;
+    const py = t.from.y + sy * u;
+    if (Math.hypot(ship.x - px, ship.y - py) < t.corridor) {
+      const len = Math.sqrt(len2);
+      const pulse = 0.65 + 0.35 * Math.sin(state.time * 0.5);
+      ship.vx += (sx / len) * t.strength * pulse * dt;
+      ship.vy += (sy / len) * t.strength * pulse * dt;
+    }
+  }
+}
+
 function updateMovement(dt) {
   let ax = 0;
   let ay = 0;
@@ -96,6 +131,11 @@ function updateMovement(dt) {
     }
   }
 
+  // 河外星系专属环境力：M31 双核引力井牵引 / M51 潮汐流推动（静默漂流时不受外力影响）。
+  if (state.gameState === 'explore' && !state.silentMode) {
+    applyEnvironmentForces(dt);
+  }
+
   const thrust = hyper ? 1260 : boost ? 580 : 320;
   if (ax !== 0 || ay !== 0) {
     const ship = state.ship;
@@ -119,10 +159,12 @@ function updateMovement(dt) {
       spark: hyper,
     });
   } else {
+    // 静默断电完成前只按闲置速率降温——断电不是瞬间生效的零成本隐身。
+    const silentActive = state.silentMode && !(state.silentPowerDown > 0);
     state.warpCap = Math.min(100, state.warpCap + 22 * dt);
     state.exposure = Math.max(
       0,
-      state.exposure - (state.silentMode ? EXPOSURE_DECAY_SILENT : EXPOSURE_DECAY_IDLE) * dt
+      state.exposure - (silentActive ? EXPOSURE_DECAY_SILENT : EXPOSURE_DECAY_IDLE) * dt
     );
   }
   updateWarpCapUi();
@@ -193,6 +235,15 @@ function updateEnvironment() {
       state.beltDiscovered = true;
       if (!state.coverType) state.coverType = 'asteroid';
     }
+  } else {
+    // 河外星系专属掩护区：M31 暗物质晕 / M51 潮汐尘埃带。
+    const covers = getUniverse(state.universe).covers || [];
+    for (const cover of covers) {
+      if (Math.hypot(state.ship.x - cover.x, state.ship.y - cover.y) < cover.r) {
+        state.coverType = cover.type;
+        break;
+      }
+    }
   }
 
   $('coverWarn').classList.toggle('hidden', !state.coverType);
@@ -220,6 +271,10 @@ function updateParticles(dt) {
     pt.life -= dt;
     if (pt.life <= 0) state.particles.splice(i, 1);
   }
+  if (state.flash) {
+    state.flash.life -= dt;
+    if (state.flash.life <= 0) state.flash = null;
+  }
 }
 
 function updateSonarWaves(dt) {
@@ -236,6 +291,23 @@ function updateSonarWaves(dt) {
           state.discovered.add(obj.id);
           if (obj.id !== 'pluto' && !state.tutorialDone) {
             endTutorial('已接入深空目标，暗影猎手已上线！');
+          }
+          // 发现反馈：目标处扩散光环 + 粒子爆散（减少动态偏好时只保留光环）。
+          state.flash = { x: tp.x, y: tp.y, life: 0.55, max: 0.55, color: obj.color || '#2dd4bf' };
+          if (!prefersReducedMotion()) {
+            for (let i = 0; i < 14; i++) {
+              const ang = (i / 14) * Math.PI * 2 + Math.random() * 0.4;
+              const spd = 60 + Math.random() * 110;
+              state.particles.push({
+                x: tp.x,
+                y: tp.y,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                life: 0.55,
+                max: 0.55,
+                spark: i % 2 === 0,
+              });
+            }
           }
           refreshUI();
           AudioSys.beep(obj.freq, 0.14, 0.18, 0, 2800);
@@ -261,7 +333,7 @@ function updateHighExposureWarning(dt) {
   if (state.exposure < EXPOSURE_HIGH_WARN || state.gameState !== 'explore') return;
   state.dangerWarnCd -= dt;
   if (state.dangerWarnCd <= 0) {
-    AudioSys.playEnvMorse('E', 880, 0.045, 0.055);
+    AudioSys.playEnvMorse('E', 760, 0.03, 0.055);
     state.dangerWarnCd = 1.65;
   }
 }
@@ -269,11 +341,16 @@ function updateHighExposureWarning(dt) {
 export function update(dt) {
   state.time += dt;
   advanceOrbits(dt);
-  if (state.gameState === 'menu') return;
+  if (state.gameState === 'menu' || state.gameState === 'practice') return;
 
+  state.stats.playTime += dt;
   if (state.ship.scanCd > 0) state.ship.scanCd = Math.max(0, state.ship.scanCd - dt);
   if (state.decoyCd > 0) state.decoyCd = Math.max(0, state.decoyCd - dt);
   if (state.silentCd > 0) state.silentCd = Math.max(0, state.silentCd - dt);
+  if (state.silentMode && state.silentPowerDown > 0) {
+    state.silentPowerDown = Math.max(0, state.silentPowerDown - dt);
+    if (state.silentPowerDown <= 0) showToast('☾ 静默断电完成：已屏蔽猎手侦测');
+  }
   if (state.decoy) {
     state.decoy.life -= dt;
     if (state.decoy.life <= 0) state.decoy = null;
@@ -288,4 +365,11 @@ export function update(dt) {
   updateKeyHoldUi();
   updateHighExposureWarning(dt);
   updateExposureUI();
+
+  // 定期自动存档（探索中每 5 秒一次；关键节点另由各模块显式触发）。
+  state.autosaveCd -= dt;
+  if (state.autosaveCd <= 0 && state.gameState === 'explore') {
+    state.autosaveCd = 5;
+    saveGame(state);
+  }
 }

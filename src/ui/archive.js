@@ -2,6 +2,9 @@
 import { $ } from './dom.js';
 import { state } from '../core/store.js';
 import { MORSE_MAP } from '../core/morse.js';
+import { MODULE_TOTAL } from '../core/rules.js';
+import { buildStatsSummary } from '../core/summary.js';
+import { getAchievementList } from '../core/achievements.js';
 import {
   ARCHIVE_META,
   buildPosterSVG,
@@ -97,6 +100,32 @@ export function openDrawer() {
       .join('') +
     '</div></div>';
 
+  // 航行统计（与终章总结共用 summary.js 数据）。
+  html +=
+    '<div class="mastery-panel drawer-extra-panel"><div class="mastery-head mono"><span class="mastery-title">航行统计</span>' +
+    '<span class="drawer-extra-meta">ECHO-04</span></div><div class="stats-grid">' +
+    buildStatsSummary(state)
+      .map(
+        (item) =>
+          `<div class="summary-item" data-stat="${item.id}"><span class="summary-label">${item.label}</span><span class="summary-val">${item.value}</span></div>`
+      )
+      .join('') +
+    '</div></div>';
+
+  // 成就列表（已解锁金色高亮）。
+  const achievements = getAchievementList(state);
+  const unlockedCount = achievements.filter((a) => a.unlocked).length;
+  html +=
+    '<div class="mastery-panel drawer-extra-panel"><div class="mastery-head mono"><span class="mastery-title">成就</span>' +
+    `<span class="drawer-extra-meta">${unlockedCount}/${achievements.length}</span></div><div class="ach-list">` +
+    achievements
+      .map(
+        (ach) =>
+          `<div class="ach-item${ach.unlocked ? ' unlocked' : ''}" data-ach="${ach.id}"><span class="ach-name">${ach.unlocked ? '🏆' : '🔒'} ${ach.name}</span><span class="ach-desc">${ach.desc}</span></div>`
+      )
+      .join('') +
+    '</div></div>';
+
   html += '<div class="codex-section-title mono is-amber">— 太阳系图鉴 (10) —</div>';
   BODIES.slice()
     .sort((a, b) => a.order - b.order)
@@ -114,7 +143,7 @@ export function openDrawer() {
       }
     });
 
-  html += `<div class="codex-section-title mono is-violet">— 探测器模块 (${state.modules.size}/4) —</div>`;
+  html += `<div class="codex-section-title mono is-violet">— 飞船模块 (${state.modules.size}/${MODULE_TOTAL}) —</div>`;
   PROBES.forEach((probe) => {
     if (state.discovered.has(probe.id) || state.modules.has(probe.moduleId)) {
       html += codexSlot(
@@ -158,6 +187,10 @@ export function openDrawer() {
   });
 
   html += '<div class="codex-section-title mono is-pink">— 第三章 · 涡状星系 (M51) 遗迹 —</div>';
+  if (state.modules.has('phase')) {
+    html +=
+      '<div class="card mono" data-module="phase">✦ 已回收模块：潮汐谐振器（M51 潮汐观测站）· 静默断电与冷却缩短</div>';
+  }
   M51_BODIES.forEach((target) => {
     if (state.discovered.has(target.id)) {
       html += codexSlot(
@@ -179,6 +212,12 @@ export function openDrawer() {
       if (target) openArchiveCard(target, null);
     });
   });
+  // 同步抽屉顶部的主音量滑条读数。
+  const vol = Math.round((state.settings.volume ?? 0.8) * 100);
+  const range = $('volumeRange');
+  if (range) range.value = String(vol);
+  const volVal = $('volumeVal');
+  if (volVal) volVal.textContent = `${vol}%`;
   $('drawer').classList.add('open');
 }
 

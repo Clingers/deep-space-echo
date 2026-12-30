@@ -3,12 +3,15 @@ import { $, isMobileView, vibrate } from './dom.js';
 import { state } from '../core/store.js';
 import { getHudConfig, getProgress, getGalaxyProgress } from '../core/chapters.js';
 import {
-  SILENT_COOLDOWN,
+  MODULE_TOTAL,
   canUseAssist,
   canUseTreeAssist,
   getExposureLevel,
   getHunterAlertLevel,
+  getSilentCooldown,
+  getSilentPowerDown,
 } from '../core/rules.js';
+import { evaluateAchievements } from '../core/achievements.js';
 import { showToast } from './feedback.js';
 import { AudioSys } from '../systems/audio.js';
 import { updateJoystickVisibility } from './joystick.js';
@@ -43,8 +46,9 @@ export function refreshUI() {
   const progress = getProgress(state);
   const galaxy = getGalaxyProgress(state);
   $('hudProgress').textContent = `${progress.label} ${progress.done}/${progress.total}`;
-  $('hudProbe').textContent = `模块 ${state.modules.size}/4`;
+  $('hudProbe').textContent = `模块 ${state.modules.size}/${MODULE_TOTAL}`;
   $('hudGalaxy').textContent = `星系 ${galaxy.done}/${galaxy.total}`;
+  evaluateAchievements(state);
 
   // 仅在河外星系显示「返回太阳系」
   $('btnSwitchUniverse').classList.toggle('hidden', state.universe === 'solar');
@@ -66,6 +70,7 @@ export function refreshUI() {
   $('modFilter').classList.toggle('active', state.modules.has('filter'));
   $('modChip').classList.toggle('active', state.modules.has('chip'));
   $('modWarp').classList.toggle('active', state.modules.has('warp'));
+  $('modPhase').classList.toggle('active', state.modules.has('phase'));
   $('warpCapWrap').classList.toggle('hidden', !state.modules.has('warp'));
   $('btnDecoy').classList.toggle('hidden', !state.modules.has('filter'));
   updateJoystickVisibility();
@@ -76,27 +81,78 @@ export function refreshUI() {
 let decoyButtonKey = '';
 let silentButtonKey = '';
 
-/** 同步右下角静默按钮：静默中 / 冷却倒计时（禁用） / 可用。 */
+/**
+ * 同步静默按钮（右下角底栏 + 通信面板头部）：静默断电中 / 静默中 / 冷却倒计时（禁用） / 可用。
+ * 两个入口共用同一份状态与文案缓存，手机玩家在通信面板内也能直接静默。
+ */
 export function syncSilentButton() {
   const btn = $('btnSilent');
+  const commBtn = $('btnCommSilent');
   if (!btn) return;
   const cd = Math.ceil(state.silentCd);
-  const key = state.silentMode ? 'silent' : cd > 0 ? `cd:${cd}` : 'ready';
+  const powerDown = state.silentMode && state.silentPowerDown > 0;
+  const pdKey = powerDown ? Math.ceil(state.silentPowerDown * 10) / 10 : 0;
+  const key = state.silentMode ? `silent:${pdKey}` : cd > 0 ? `cd:${cd}` : 'ready';
   if (key === silentButtonKey) return;
   silentButtonKey = key;
-  if (state.silentMode) {
-    btn.classList.add('btn-silent-on');
-    btn.disabled = false;
-    btn.innerHTML = '☾ 静默中<span class="kb-hint"> (Q解除)</span>';
+
+  let mainHtml;
+  let commText;
+  let commDisabled;
+  if (powerDown) {
+    mainHtml = `☾ 断电 ${pdKey.toFixed(1)}s<span class="kb-hint"> (Q取消)</span>`;
+    commText = `☾ 断电 ${pdKey.toFixed(1)}s`;
+    commDisabled = false;
+  } else if (state.silentMode) {
+    mainHtml = '☾ 静默中<span class="kb-hint"> (Q解除)</span>';
+    commText = '☾ 静默中';
+    commDisabled = false;
   } else if (cd > 0) {
-    btn.classList.remove('btn-silent-on');
-    btn.disabled = true;
-    btn.textContent = `☾ 冷却 ${cd}s`;
+    mainHtml = `☾ 冷却 ${cd}s`;
+    commText = `☾ 冷却 ${cd}s`;
+    commDisabled = true;
   } else {
-    btn.classList.remove('btn-silent-on');
-    btn.disabled = false;
-    btn.innerHTML = '☾ 静默<span class="kb-hint"> (Q)</span>';
+    mainHtml = '☾ 静默<span class="kb-hint"> (Q)</span>';
+    commText = '☾ 静默';
+    commDisabled = false;
   }
+  btn.classList.toggle('btn-silent-on', state.silentMode);
+  btn.disabled = !state.silentMode && cd > 0;
+  btn.innerHTML = mainHtml;
+  if (commBtn) {
+    commBtn.classList.toggle('btn-silent-on', state.silentMode);
+    commBtn.disabled = commDisabled;
+    commBtn.textContent = commText;
+  }
+}
+
+let commThreatKey = '';
+
+/** 通信面板头部的威胁信息：当前暴露值 + 猎手状态 / 倒计时。 */
+export function syncCommThreat() {
+  const el = $('commThreat');
+  if (!el) return;
+  const val = Math.round(state.exposure);
+  const h = state.hunter;
+  let text;
+  let cls = 'comm-threat mono';
+  if (!h.active) {
+    text = `暴露 ${val}% · 猎手未上线`;
+  } else if (h.state === 'hunt') {
+    text = `⚠ 猎手追踪中 ${Math.max(0, h.huntTimer).toFixed(1)}s · 暴露 ${val}%`;
+    cls += ' is-danger';
+  } else {
+    const alertLv = getHunterAlertLevel(state);
+    text =
+      `暴露 ${val}% · 猎手巡逻 ${Math.ceil(Math.max(0, h.sweepCd))}s` +
+      (alertLv > 0 ? ` · 警戒Lv.${alertLv}` : '') +
+      (state.hunterCaution ? ' · 正在逼近' : '');
+    if (state.hunterCaution) cls += ' is-caution';
+  }
+  if (text === commThreatKey) return;
+  commThreatKey = text;
+  el.textContent = text;
+  el.className = cls;
 }
 
 /** 同步 HUD 上的盲听常驻开关（只影响下一个信号，不改变已打开信号的模式）。 */
@@ -117,8 +173,9 @@ export function updateExposureUI() {
   $('expFill').style.width = val + '%';
   const level = getExposureLevel(val);
   $('expFill').style.backgroundColor = level.color;
-  $('expStatusText').textContent = state.silentMode ? '(静默冷却)' : level.label;
-  $('expStatusText').style.color = state.silentMode ? '#38bdf8' : level.color;
+  const poweringDown = state.silentMode && state.silentPowerDown > 0;
+  $('expStatusText').textContent = poweringDown ? '(断电中)' : state.silentMode ? '(静默冷却)' : level.label;
+  $('expStatusText').style.color = poweringDown ? '#fcd34d' : state.silentMode ? '#38bdf8' : level.color;
 
   const hTag = $('hudHunterState');
   if (state.hunter.active) {
@@ -133,8 +190,13 @@ export function updateExposureUI() {
     }
   }
   syncSilentButton();
-  $('vignette').classList.toggle('danger', state.hunter.state === 'hunt');
-  $('hunterWarn').classList.toggle('hidden', state.hunter.state !== 'hunt');
+  syncCommThreat();
+  const hunting = state.hunter.active && state.hunter.state === 'hunt';
+  const caution = state.hunter.active && !hunting && Boolean(state.hunterCaution);
+  $('vignette').classList.toggle('danger', hunting);
+  $('vignette').classList.toggle('caution', caution);
+  $('hunterWarn').classList.toggle('hidden', !hunting);
+  $('hunterNearWarn').classList.toggle('hidden', !caution);
 
   const cd = Math.ceil(state.decoyCd);
   const key = cd > 0 ? `cd:${cd}` : 'ready';
@@ -152,8 +214,10 @@ export function updateExposureUI() {
 }
 
 /**
- * 切换静默模式。解除静默会进入传感器冷却（SILENT_COOLDOWN 秒），期间无法再次静默；
- * 猎手截断 / 盲听奖励等强制静默传 { forced: true } 可绕过冷却（但之后解除仍会重新进入冷却）。
+ * 切换静默模式。进入静默需要先经历传感器断电（SILENT_POWER_DOWN 秒，期间仍可能被目视 / 扫描波锁定，
+ * 且只按闲置速率降温）；解除静默会进入冷却（SILENT_COOLDOWN 秒），期间无法再次静默。
+ * 第五模块「潮汐谐振器」会把断电从 1.0 秒缩短到 0.4 秒、冷却从 6 秒缩短到 3 秒。
+ * 猎手截断 / 盲听奖励等强制静默传 { forced: true } 跳过断电与冷却（但之后解除仍会重新进入冷却）。
  * 返回切换后的 silentMode。
  */
 export function toggleSilentMode(forceVal, { forced = false } = {}) {
@@ -170,11 +234,20 @@ export function toggleSilentMode(forceVal, { forced = false } = {}) {
     }
     state.silentMode = true;
     state.waypoint = null;
-    showToast('已进入静默漂流：暴露值快速降温');
+    state.stats.silent = (state.stats.silent || 0) + 1;
+    if (forced) {
+      state.silentPowerDown = 0;
+      showToast('已进入强制静默：暴露值快速降温');
+    } else {
+      state.silentPowerDown = getSilentPowerDown(state);
+      showToast(`已启动静默：传感器断电 ${state.silentPowerDown.toFixed(1)} 秒（断电完成前仍可能被侦测）`);
+    }
   } else {
+    const cooldown = getSilentCooldown(state);
     state.silentMode = false;
-    state.silentCd = SILENT_COOLDOWN;
-    showToast(`已解除静默：传感器冷却 ${SILENT_COOLDOWN} 秒`);
+    state.silentPowerDown = 0;
+    state.silentCd = cooldown;
+    showToast(`已解除静默：传感器冷却 ${cooldown} 秒`);
   }
   syncSilentButton();
   return state.silentMode;
@@ -184,6 +257,7 @@ export function deployDecoy() {
   if (!state.modules.has('filter') || state.decoyCd > 0 || state.gameState !== 'explore') return;
   state.decoy = { x: state.ship.x, y: state.ship.y, life: 12 };
   state.decoyCd = 18;
+  state.stats.decoy = (state.stats.decoy || 0) + 1;
   vibrate(25);
   AudioSys.beep(780, 0.16, 0.18, 0, 2600);
   if (state.hunter.active) {
@@ -223,6 +297,7 @@ export function applyTreeAssistVisibility() {
 export function resetHudUiState() {
   decoyButtonKey = '';
   silentButtonKey = '';
+  commThreatKey = '';
   const decoy = $('btnDecoy');
   decoy.disabled = false;
   decoy.innerHTML = '◈ 诱饵<span class="kb-hint"> (E)</span>';
@@ -230,11 +305,13 @@ export function resetHudUiState() {
   hunterTag.textContent = '猎手潜伏';
   hunterTag.className = 'tag tag-muted mono';
   toggleSilentMode(false);
-  $('vignette').classList.remove('danger');
+  $('vignette').classList.remove('danger', 'caution');
   $('hunterWarn').classList.add('hidden');
+  $('hunterNearWarn').classList.add('hidden');
   $('coverWarn').classList.add('hidden');
   $('stormWarn').classList.add('hidden');
   $('hudTip').style.color = '';
+  syncSilentButton();
   const warpFill = $('warpCapFill');
   const warpVal = $('warpCapVal');
   if (warpFill) warpFill.style.width = '100%';

@@ -68,7 +68,8 @@ test.describe('多星系跃迁：M31 第二章与 M51 第三章', () => {
     });
     expect(arrival.gameState).toBe('explore');
     expect(arrival.x).toBe(0);
-    expect(Math.abs(arrival.y - 920)).toBeLessThan(1);
+    // 出生点距猎手巡逻轨道 760 保持 360 安全间隔；猎手从出生点 (-760, -480) 缓动回轨道
+    expect(Math.abs(arrival.y - 1120)).toBeLessThan(1);
     expect(arrival.hunterActive).toBe(true);
     // 到站后猎手立即进入巡逻，并在 M31 的 760 半径巡逻轨道附近（出生点半径约 898，会缓动回轨道）
     expect(arrival.hunterState).toBe('patrol');
@@ -191,8 +192,12 @@ test.describe('多星系跃迁：M31 第二章与 M51 第三章', () => {
       badge: '第三章遗迹',
     });
     await expect(page.locator('#acTitle')).toHaveText('潮汐引力桥观测站');
+    await expect(page.locator('#toast .inner')).toContainText('获得模块：【潮汐谐振器】');
     await closeArchive(page);
     await expect(page.locator('#hudProgress')).toHaveText('M51遗迹 1/4');
+    // 第五模块「潮汐谐振器」由 M51 观测站发放：HUD 模块数 2/5（芯片 + 谐振器）
+    await expect(page.locator('#modPhase')).toHaveClass(/active/);
+    await expect(page.locator('#hudProbe')).toHaveText('模块 2/5');
 
     // 涡状返航信标
     await solveWithAutofill(page, {
@@ -232,7 +237,9 @@ test.describe('多星系跃迁：M31 第二章与 M51 第三章', () => {
     expect(errors).toEqual([]);
   });
 
-  test('河外星系独立进度：M31 内破译 M51 星系卡片会解锁章节，但不会解除当前星系限制', async ({ page }) => {
+  test('M31 内先扫到 M51 只记录坐标；建成返航信标后补发解锁，跃迁进入 M51 后不会解除当前星系限制', async ({
+    page,
+  }) => {
     test.setTimeout(60_000);
     const errors = attachErrorCollector(page);
     await startGame(page);
@@ -251,7 +258,7 @@ test.describe('多星系跃迁：M31 第二章与 M51 第三章', () => {
     await expect.poll(() => page.evaluate(() => window.__game.state.universe)).toBe('m31');
     await expect(page.locator('#warpOverlay')).not.toHaveClass(/active/);
 
-    // 在 M31 里也能打开 M51 星系卡片并解锁；按钮此时应可见（当前不在 M51）
+    // 尚未在 M31 建成返航信标：M51 卡片只记录坐标，不授予第三章解锁，也不出现跃迁按钮
     await solveWithAutofill(page, {
       id: 'm51',
       title: '河外星系 · 涡状星系 (M51)',
@@ -260,6 +267,35 @@ test.describe('多星系跃迁：M31 第二章与 M51 第三章', () => {
       badge: '深空星系',
     });
     await expect(page.locator('#acTitle')).toHaveText('涡状星系 (M51)');
+    await expect(page.locator('#toast .inner')).toContainText('需先在 M31 建立跨星系返航信标');
+    await expect(page.locator('#btnEnterM51FromCard')).toBeHidden();
+    await expect(page.locator('#btnEnterM31FromCard')).toBeHidden();
+    expect(
+      await page.evaluate(() => ({
+        unlocked: window.__game.state.m51Unlocked,
+        cleared: window.__game.state.cleared.has('m51'),
+      }))
+    ).toEqual({ unlocked: false, cleared: true });
+    await closeArchive(page);
+
+    // 建成 M31 返航信标 → 先前扫到的 M51 坐标立即补发第三章解锁
+    await solveWithAutofill(page, {
+      id: 'm31_solgate',
+      title: 'SOL-GATE 返航信标',
+      rx: 'HOME',
+      tx: 'BACK',
+      badge: '第二章遗迹',
+    });
+    await expect(page.locator('#toast .inner')).toHaveText('✦ 已解锁第三章：可跃迁进入涡状星系 (M51)');
+    await closeArchive(page);
+    expect(await page.evaluate(() => window.__game.state.m51Unlocked)).toBe(true);
+    await expect(page.locator('#hudGalaxy')).toHaveText('星系 2/6'); // M31 + M51 两张星系卡片均已发现
+
+    // 从图鉴里点开 M51 档案卡：此时才显示「跃迁进入 M51」
+    await page.click('#btnDrawer');
+    await expect(page.locator('#drawer')).toHaveClass(/open/);
+    await page.click('.codex-slot[data-cid="m51"]');
+    await expect(page.locator('#archiveModal')).toBeVisible();
     await expect(page.locator('#btnEnterM51FromCard')).toBeVisible();
     await expect(page.locator('#btnEnterM31FromCard')).toBeHidden();
 

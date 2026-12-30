@@ -7,6 +7,7 @@ import {
   HUNTER_JUMP_EXPOSURE,
   TUTORIAL_CALIBRATION_RADIUS,
   TUTORIAL_WARN_RADIUS,
+  chooseEmergencyJumpPoint,
   getHunterAlertLevel,
   getHunterSweepInterval,
 } from '../core/rules.js';
@@ -78,17 +79,28 @@ export function triggerEmergencyJump() {
   const alertLevel = getHunterAlertLevel(state);
   state.exposure = HUNTER_JUMP_EXPOSURE;
   state.warpCap = 0;
-  state.hunter.state = 'patrol';
-  state.hunter.huntTimer = 0;
-  state.hunter.sweepCd = getHunterSweepInterval(state);
+  state.hunterCaution = false;
 
-  const ang = Math.atan2(state.ship.y, state.ship.x) + 0.65;
-  const rJump = getUniverse(state.universe).emergencyJumpRadius;
-  state.ship.x = Math.cos(ang) * rJump;
-  state.ship.y = Math.sin(ang) * rJump;
+  const cfg = getUniverse(state.universe);
+  // 猎手回到出生点重新巡逻并清空扫描波：不会继续贴脸追着刚跃迁的飞船。
+  const h = state.hunter;
+  h.x = cfg.hunterSpawn.x;
+  h.y = cfg.hunterSpawn.y;
+  h.orbitAngle = Math.atan2(cfg.hunterSpawn.y, cfg.hunterSpawn.x);
+  h.state = 'patrol';
+  h.huntTimer = 0;
+  h.revealTimer = 0;
+  h.sweeps = [];
+  h.sweepCd = getHunterSweepInterval(state);
+
+  // 落点：在紧急跃迁圆周上选离猎手出生点最远的候选角，保证不落在猎手巡逻轨道目视范围内。
+  const jump = chooseEmergencyJumpPoint(state.ship, cfg.hunterSpawn, cfg.emergencyJumpRadius);
+  state.ship.x = jump.x;
+  state.ship.y = jump.y;
   state.ship.vx = 0;
   state.ship.vy = 0;
   state.waypoint = null;
+  state.activeGate = null;
   toggleSilentMode(true, { forced: true });
   updateJoystickVisibility();
   const msg = `⚠ 遭猎手截断！已紧急跃迁逃生并强制静默（曲率电容清空 · 猎手警戒 Lv.${alertLevel}）`;

@@ -4,6 +4,7 @@ import { getUniverse } from '../core/chapters.js';
 import {
   EXPOSURE_HUNT,
   EXPOSURE_WARN,
+  HUNTER_CAUTION_FACTOR,
   HUNTER_CATCH_DISTANCE,
   HUNTER_LOCK_TIME,
   HUNTER_SIGHT_TRACK_FACTOR,
@@ -12,6 +13,7 @@ import {
   HUNTER_SWEEP_SPEED,
   canHunterSpotShip,
   getHunterHuntSpeed,
+  getHunterSightRadius,
   getHunterSweepInterval,
   isShipHiddenFromHunter,
 } from '../core/rules.js';
@@ -21,18 +23,22 @@ import { showToast } from '../ui/feedback.js';
 import { triggerEmergencyJump } from './progression.js';
 
 function enterHunt(h, toastText) {
+  // 同一帧内巡逻目视与扫描波可能先后命中：只在首次进入追踪时弹提示，避免后者覆盖前者。
+  const alreadyHunting = h.state === 'hunt';
   h.state = 'hunt';
   h.targetX = state.ship.x;
   h.targetY = state.ship.y;
   h.huntTimer = HUNTER_LOCK_TIME;
   AudioSys.hunterAlarm(true);
-  showToast(toastText);
+  if (!alreadyHunting) showToast(toastText);
 }
 
 export function updateHunter(dt) {
+  state.hunterCaution = false;
   if (!state.hunter.active) return;
   const h = state.hunter;
   const universe = getUniverse(state.universe);
+  const sightRadius = getHunterSightRadius(state, universe.hunterSightRadius);
 
   if (h.revealTimer > 0) h.revealTimer = Math.max(0, h.revealTimer - dt);
 
@@ -41,7 +47,7 @@ export function updateHunter(dt) {
     h.sweepCd = getHunterSweepInterval(state);
     h.revealTimer = HUNTER_SWEEP_REVEAL;
     h.sweeps.push({ x: h.x, y: h.y, r: 20, maxR: HUNTER_SWEEP_MAX_RADIUS, checked: false });
-    AudioSys.playEnvMorse('D', 220, 0.14, 0.085);
+    AudioSys.playEnvMorse('D', 240, 0.07, 0.085);
     vibrate([30, 30, 30]);
     showToast('⚠ 猎手扫描波接近 [-··]');
   }
@@ -60,7 +66,7 @@ export function updateHunter(dt) {
         h.targetX = state.decoy.x;
         h.targetY = state.decoy.y;
       } else {
-        const sightTrackRange = universe.hunterSightRadius * HUNTER_SIGHT_TRACK_FACTOR;
+        const sightTrackRange = sightRadius * HUNTER_SIGHT_TRACK_FACTOR;
         const gapToShip = Math.hypot(state.ship.x - h.x, state.ship.y - h.y);
         if (state.exposure >= EXPOSURE_HUNT || gapToShip <= sightTrackRange) {
           h.targetX = state.ship.x;
@@ -86,9 +92,12 @@ export function updateHunter(dt) {
     const ease = Math.min(1, dt * 1.5);
     h.x += (Math.cos(h.orbitAngle) * orbit - h.x) * ease;
     h.y += (Math.sin(h.orbitAngle) * orbit - h.y) * ease;
-    // 目视侦测：未静默、不在掩护区且无诱饵时，飞船进入目视半径即被巡逻猎手发现。
-    if (canHunterSpotShip(state, h, universe.hunterSightRadius)) {
+    // 目视侦测：有效目视半径随暴露值缩放（0 暴露 0.85×，100 暴露 1.15×）。
+    if (canHunterSpotShip(state, h, sightRadius)) {
       enterHunt(h, '⚠ 被猎手发现！快静默或躲入掩护区');
+    } else if (!state.decoy && !isShipHiddenFromHunter(state)) {
+      const gap = Math.hypot(state.ship.x - h.x, state.ship.y - h.y);
+      if (gap < sightRadius * HUNTER_CAUTION_FACTOR) state.hunterCaution = true;
     }
   }
 
