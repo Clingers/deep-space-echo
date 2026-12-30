@@ -92,20 +92,21 @@
 
 ## 4. 验证记录
 
-| 检查         | 命令                       | 结果                                                                                                                                                                           |
-| ------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 代码规范     | `npm run lint`             | 通过，0 error / 0 warning                                                                                                                                                      |
-| 格式         | `npm run format:check`     | 通过（`code_artifact_2.html` 与 `legacy/` 已加入 `.prettierignore`）                                                                                                           |
-| 单元测试     | `npm run test`             | 9 个文件，97 条全部通过（约 1.0 秒）：新增 `save` 9 / `achievements` 4 / `summary` 4 / `practice` 6，扩充 `rules` 35 / `state` 10 / `chapters` 10 / `data` 11                  |
-| 生产构建     | `npm run build`            | 通过：44 modules，`dist/index.html` 20.38 kB（gzip 6.33），CSS 28.65 kB（gzip 6.86），JS 122.82 kB（gzip 43.33，sourcemap 379.77）                                             |
-| 端到端测试   | `npm run test:e2e`         | 8 个文件，39 条全部通过（约 3.1 分钟，Chrome stable，1440×900 基准；新增 `progression.spec.js` 7 条，其余 7 个文件按新行为同步更新）                                           |
-| 生产构建冒烟 | `vite preview` + 临时脚本  | 启动 → 声纳发现冥王星并打开通信面板：`problems: []`（无控制台错误 / 失败请求），`window.__game === undefined`                                                                  |
-| 视觉 / 布局  | 布局 E2E（6 种视口）       | 盲听按钮、练习模式卡片（390×844 可滚动、电键与点划按钮可触控）、主画布标签去重叠、猎手警戒暗角在 1440×900 / 1280×720 / 1024×768 / 900×600 / 390×844 / 900×480 下无重叠、不溢出 |
-| GitHub CI    | GitHub Actions `CI` 工作流 | 推送后运行（Ubuntu + Node 24 + 预装 Chrome）：lint、format:check、97 条单测、build、39 条 E2E                                                                                  |
+| 检查         | 命令                        | 结果                                                                                                                                                                                       |
+| ------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 代码规范     | `npm run lint`              | 通过，0 error / 0 warning                                                                                                                                                                  |
+| 格式         | `npm run format:check`      | 通过（`code_artifact_2.html` 与 `legacy/` 已加入 `.prettierignore`）                                                                                                                       |
+| 单元测试     | `npm run test`              | 9 个文件，97 条全部通过（约 1.0 秒）：新增 `save` 9 / `achievements` 4 / `summary` 4 / `practice` 6，扩充 `rules` 35 / `state` 10 / `chapters` 10 / `data` 11                              |
+| 生产构建     | `npm run build`             | 通过：44 modules，`dist/index.html` 20.38 kB（gzip 6.33），CSS 28.65 kB（gzip 6.86），JS 122.82 kB（gzip 43.33，sourcemap 379.77）                                                         |
+| 端到端测试   | `npm run test:e2e`          | 8 个文件，39 条全部通过（约 3.1 分钟，Chrome stable，1440×900 基准；新增 `progression.spec.js` 7 条，其余 7 个文件按新行为同步更新）                                                       |
+| 生产构建冒烟 | `vite preview` + 临时脚本   | 启动 → 声纳发现冥王星并打开通信面板：`problems: []`（无控制台错误 / 失败请求），`window.__game === undefined`                                                                              |
+| 视觉 / 布局  | 布局 E2E（6 种视口）        | 盲听按钮、练习模式卡片（390×844 可滚动、电键与点划按钮可触控）、主画布标签去重叠、猎手警戒暗角在 1440×900 / 1280×720 / 1024×768 / 900×600 / 390×844 / 900×480 下无重叠、不溢出             |
+| GitHub CI    | GitHub Actions `CI` 工作流  | 通过（run 52739890490，Ubuntu + Node 24 + 预装 Chrome）：lint、format:check、97 条单测、build、39 条 E2E 全部通过                                                                          |
+| 线上冒烟     | 线上地址 + `live-smoke.mjs` | `9bcae9b` 部署后：标题页直接进练习并 `Esc` 退出、开始游戏 → 声纳 → 抽屉（统计 8 项 / 成就 10 项 / 音量 80% / 练习入口）→ 练习关闭后回到探索、`window.__game === undefined`、`problems: []` |
 
 > 仓库已托管在 GitHub：<https://github.com/Clingers/deep-space-echo>（`main` 分支，`origin` 已配置，提交身份 `clingers <1632701648@qq.com>`）。`.gitattributes` 统一 LF 换行，避免 Windows 检出时 CRLF 影响 `format:check`。
 
-**部署**：GitHub Pages（Pages 源为 GitHub Actions），线上地址 <https://clingers.github.io/deep-space-echo/>。工作流 `.github/workflows/deploy.yml` 在每次推送到 `main` 后执行 `npm ci && npm run build`，上传 `dist/` 并部署；`vite.config.js` 使用相对 `base: './'`，因此 `/deep-space-echo/` 子路径下资源与 favicon 均正常。线上冒烟（真实教学流程：菜单 → 扫描 → 破译 → 发报 → 档案卡）结果：HTTP 200，控制台与网络请求零错误，`window.__game` 为 `undefined`。
+**部署**：GitHub Pages（Pages 源为 GitHub Actions），线上地址 <https://clingers.github.io/deep-space-echo/>。工作流 `.github/workflows/deploy.yml` 在每次推送到 `main` 后执行 `npm ci && npm run build`，上传 `dist/` 并部署；`vite.config.js` 使用相对 `base: './'`，因此 `/deep-space-echo/` 子路径下资源与 favicon 均正常。本轮提交 `9bcae9b` 的 `CI`（52739890490）与 `Deploy to GitHub Pages`（52739890481）均为 success；线上冒烟（标题页练习 → 开始游戏 → 声纳 → 日志抽屉 → 抽屉内练习 → 关闭回探索）结果：控制台与网络请求零错误，`window.__game` 为 `undefined`。
 
 ## 5. 已知限制
 
