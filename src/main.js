@@ -76,7 +76,7 @@ function setupDevHook() {
         const obj = findObject(id);
         if (!obj) return false;
         const pos = getPos(obj, state);
-        revealFogAt(state.universe, pos.x, pos.y, 420);
+        revealFogAt(state.universe, pos.x, pos.y, getScanRadius(state));
         return true;
       },
       teleport,

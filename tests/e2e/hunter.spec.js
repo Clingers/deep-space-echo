@@ -262,7 +262,7 @@ test.describe('暗影猎手：扫描波、掩护区、诱饵与紧急跃迁', ()
       };
     });
     expect(stale.targetX).toBe(sentinel);
-    expect(stale.gap).toBeGreaterThan(600); // 0.15s 只飞了约 42，仍在目视追踪范围外
+    expect(stale.gap).toBeGreaterThan(600); // 0.15s 只飞了约 35，仍在目视追踪范围外
     expect(stale.hunt).toBe('hunt');
 
     expect(errors).toEqual([]);
@@ -378,7 +378,7 @@ test.describe('暗影猎手：扫描波、掩护区、诱饵与紧急跃迁', ()
     expect(decoy.targetX).toBe(decoy.shipX);
     expect(decoy.targetY).toBe(decoy.shipY);
 
-    // 猎手 280/s 飞过 600 距离约 2.1 秒后抵达诱饵（dist < 22）→ 回到巡逻
+    // 猎手 230/s 飞过 600 距离约 2.6 秒后抵达诱饵（dist < 22）→ 回到巡逻
     await expect
       .poll(() => page.evaluate(() => window.__decoyWatch.distAtPatrol), { timeout: 6000 })
       .not.toBeNull();

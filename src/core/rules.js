@@ -12,6 +12,27 @@ export const HUNTER_JUMP_EXPOSURE = 15; // 紧急跃迁后暴露值
 export const WARP_GATE_EXPOSURE = 12; // 穿梭门跃迁脉冲
 export const WARP_ARRIVAL_DROP = 30; // 跨星系跃迁后暴露值下降
 
+/**
+ * 飞船推进 / 加速 / 超曲率推力与每秒阻尼（与 updateMovement 的逐帧阻尼模型配合）。
+ * 终端速度 ≈ 推力 × 0.777（见 getTerminalSpeed）：240 → 约 187，440 → 约 342，1020 → 约 793。
+ * 地图尺度重调后（第 37 条）横穿太阳系直径 5800：巡航约 31 秒、加速约 17 秒、超曲率约 7.3 秒。
+ */
+export const SHIP_THRUST = 240;
+export const SHIP_BOOST_THRUST = 440;
+export const SHIP_HYPER_THRUST = 1020;
+export const SHIP_DAMP = 0.28;
+
+/** 超曲率电容：满槽 100，推进中每秒消耗 36（约 2.8 秒），停靠无输入时每秒回充 22（约 4.5 秒）。 */
+export const WARP_CAP_MAX = 100;
+export const WARP_CAP_DRAIN = 36;
+export const WARP_CAP_RECHARGE = 22;
+
+/** 与 updateMovement 一致的终端速度（世界单位 / 秒）：v ← (v + 推力 × dt) × 阻尼^dt。 */
+export function getTerminalSpeed(thrust, damp = SHIP_DAMP, dt = 1 / 60) {
+  const k = Math.pow(damp, dt);
+  return (thrust * dt * k) / (1 - k);
+}
+
 /** 暴露值每分钟变化速率（%/s）：推进 / 加速 / 超曲率增加，闲置 / 静默衰减。 */
 export const EXPOSURE_DECAY_IDLE = 2.5;
 export const EXPOSURE_DECAY_SILENT = 9;
@@ -93,7 +114,9 @@ export const HUNTER_SWEEP_INTERVAL = 14;
 export const HUNTER_SWEEP_REVEAL = 2.8;
 export const HUNTER_SWEEP_SPEED = 520;
 export const HUNTER_SWEEP_MAX_RADIUS = 3200;
-export const HUNTER_HUNT_SPEED = 280; // 略快于普通巡航（终端约 249），慢于加速（约 451）与超曲率（约 979）
+export const HUNTER_HUNT_SPEED = 230; // 略快于普通巡航（终端约 187），慢于加速（约 342）与超曲率（约 793）
+/** 猎手巡逻角速度（rad/s）：一圈约 52.4 秒；太阳系轨道 1180 处线速度约 142，低于飞船普通巡航。 */
+export const HUNTER_PATROL_ANGULAR_SPEED = 0.12;
 export const HUNTER_LOCK_TIME = 11;
 export const HUNTER_DECOY_TIME = 9;
 export const HUNTER_CATCH_DISTANCE = 38;
@@ -142,16 +165,16 @@ export function getHunterSightRadius(state, baseRadius) {
 /** 猎手「逼近警告」环系数：进入 有效目视半径 × 1.3 时提示玩家但仍未被发现。 */
 export const HUNTER_CAUTION_FACTOR = 1.3;
 
-/** 探索提示：未知目标在距离内的信号强弱（强 / 中 / 弱 / null）。 */
+/** 探索提示：未知目标在距离内的信号强弱（强 / 中 / 弱 / null），随声纳半径与地图尺度同步放宽。 */
 export function getSignalHint(distance) {
-  if (distance <= 300) return '强';
-  if (distance <= 650) return '中';
-  if (distance <= 1100) return '弱';
+  if (distance <= 400) return '强';
+  if (distance <= 800) return '中';
+  if (distance <= 1300) return '弱';
   return null;
 }
 
 /** 已发现目标的标签显示半径（超出后只留图标，避免全图标签拥挤）。 */
-export const LABEL_RADIUS = 620;
+export const LABEL_RADIUS = 680;
 
 /**
  * 巡逻猎手的目视侦测：飞船未静默、不在掩护区、没有诱饵干扰，且进入目视半径即被发现。
@@ -170,6 +193,10 @@ export const TUTORIAL_WARN_RADIUS = 220;
 /** 声纳波速度（世界单位/秒）与命中判定附加量。 */
 export const SONAR_WAVE_SPEED = 340;
 export const SONAR_HIT_PADDING = 30;
+
+/** 声纳 / 驱雾半径：基础 420（太阳系可活动面积覆盖约 2.1%），装备监听天线后 560（约 3.7%）。 */
+export const SONAR_RADIUS = 420;
+export const SONAR_RADIUS_ANTENNA = 560;
 
 /**
  * 该信号当前是否处于强噪声干扰：
@@ -344,9 +371,9 @@ export function getEndingCopy(decoded) {
   };
 }
 
-/** 声纳 / 驱雾半径：装备监听天线后 +35%。 */
+/** 声纳 / 驱雾半径：装备监听天线后 420 → 560（约 +33%）。 */
 export function getScanRadius(state) {
-  return state.modules.has('antenna') ? 460 : 340;
+  return state.modules.has('antenna') ? SONAR_RADIUS_ANTENNA : SONAR_RADIUS;
 }
 
 /** 正式探索默认关闭二叉树辅助，除非已回收自动解码芯片。 */

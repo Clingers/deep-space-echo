@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../../src/core/state.js';
+import { UNIVERSES } from '../../src/core/chapters.js';
 import { findObject } from '../../src/data/index.js';
 import {
   DECODE_ASSIST_EXPOSURE,
@@ -16,15 +17,25 @@ import {
   HUNTER_CAUTION_FACTOR,
   HUNTER_HUNT_SPEED,
   HUNTER_JUMP_EXPOSURE,
+  HUNTER_PATROL_ANGULAR_SPEED,
   HUNTER_SIGHT_TRACK_FACTOR,
   HUNTER_SWEEP_MAX_RADIUS,
   LABEL_RADIUS,
   MODULE_TOTAL,
   PHASE_POWER_DOWN,
   PHASE_SILENT_COOLDOWN,
+  SHIP_BOOST_THRUST,
+  SHIP_DAMP,
+  SHIP_HYPER_THRUST,
+  SHIP_THRUST,
   SILENT_COOLDOWN,
   SILENT_POWER_DOWN,
+  SONAR_RADIUS,
+  SONAR_RADIUS_ANTENNA,
   TUTORIAL_CALIBRATION_RADIUS,
+  WARP_CAP_DRAIN,
+  WARP_CAP_MAX,
+  WARP_CAP_RECHARGE,
   TX_SUBMIT_EXPOSURE,
   WARP_ARRIVAL_DROP,
   WARP_GATE_EXPOSURE,
@@ -55,6 +66,7 @@ import {
   getSignalHint,
   getSilentCooldown,
   getSilentPowerDown,
+  getTerminalSpeed,
   isDecodeAccepted,
   isReplyAccepted,
   isShipHiddenFromHunter,
@@ -93,7 +105,8 @@ describe('暴露值规则', () => {
     expect(SILENT_POWER_DOWN).toBe(1.0);
     expect(PHASE_SILENT_COOLDOWN).toBe(3);
     expect(PHASE_POWER_DOWN).toBe(0.4);
-    expect(HUNTER_HUNT_SPEED).toBe(280);
+    expect(HUNTER_HUNT_SPEED).toBe(230);
+    expect(HUNTER_PATROL_ANGULAR_SPEED).toBe(0.12);
     expect(HUNTER_ALERT_MAX).toBe(4);
     expect(HUNTER_SIGHT_TRACK_FACTOR).toBe(1.2);
     expect(MODULE_TOTAL).toBe(5);
@@ -162,17 +175,17 @@ describe('暴露值规则', () => {
     s.exposure = -50;
     expect(getHunterSightRadius(s, 300)).toBeCloseTo(300 * 0.85, 6);
     expect(HUNTER_CAUTION_FACTOR).toBe(1.3);
-    expect(LABEL_RADIUS).toBe(620);
+    expect(LABEL_RADIUS).toBe(680);
   });
 
-  it('未知目标接近提示按距离分级：≤300 强 / ≤650 中 / ≤1100 弱 / 更远无提示', () => {
+  it('未知目标接近提示按距离分级：≤400 强 / ≤800 中 / ≤1300 弱 / 更远无提示', () => {
     expect(getSignalHint(0)).toBe('强');
-    expect(getSignalHint(300)).toBe('强');
-    expect(getSignalHint(301)).toBe('中');
-    expect(getSignalHint(650)).toBe('中');
-    expect(getSignalHint(651)).toBe('弱');
-    expect(getSignalHint(1100)).toBe('弱');
-    expect(getSignalHint(1101)).toBeNull();
+    expect(getSignalHint(400)).toBe('强');
+    expect(getSignalHint(401)).toBe('中');
+    expect(getSignalHint(800)).toBe('中');
+    expect(getSignalHint(801)).toBe('弱');
+    expect(getSignalHint(1300)).toBe('弱');
+    expect(getSignalHint(1301)).toBeNull();
   });
 
   it('教学阶段（tutorialDone=false）不累计暴露值', () => {
@@ -246,30 +259,57 @@ describe('猎手侦测规则', () => {
 
   it('猎手基础追踪速度高于普通推进终端速度、低于加速终端速度', () => {
     // 与 updateMovement 一致的阻尼模型：v_term = thrust * dt * k / (1 - k)，dt = 1/60，每秒阻尼 0.28。
-    const k = Math.pow(0.28, 1 / 60);
-    const terminal = (thrust) => (thrust * (1 / 60) * k) / (1 - k);
-    expect(terminal(320)).toBeCloseTo(248.7, 1);
-    expect(terminal(580)).toBeGreaterThan(440);
-    expect(HUNTER_HUNT_SPEED).toBeGreaterThan(terminal(320));
-    expect(HUNTER_HUNT_SPEED).toBeLessThan(terminal(580));
+    const cruise = getTerminalSpeed(SHIP_THRUST);
+    const boost = getTerminalSpeed(SHIP_BOOST_THRUST);
+    const hyper = getTerminalSpeed(SHIP_HYPER_THRUST);
+    expect(SHIP_DAMP).toBe(0.28);
+    expect(cruise).toBeCloseTo(186.5, 1);
+    expect(boost).toBeCloseTo(342.0, 1);
+    expect(hyper).toBeCloseTo(792.8, 1);
+    expect(HUNTER_HUNT_SPEED).toBeGreaterThan(cruise);
+    expect(HUNTER_HUNT_SPEED).toBeLessThan(boost);
+    // 超曲率至少是加速的 2 倍，保留「长距离高速跃迁」的定位。
+    expect(hyper).toBeGreaterThan(boost * 2);
     // 即使警戒拉满，追踪速度仍慢于加速巡航，玩家始终可以通过加速甩开。
     const maxAlert = fresh({ interceptCount: 99 });
     expect(getHunterAlertLevel(maxAlert)).toBe(HUNTER_ALERT_MAX);
-    expect(getHunterHuntSpeed(maxAlert)).toBeLessThan(terminal(580));
+    expect(getHunterHuntSpeed(maxAlert)).toBeLessThan(boost);
+    // 巡逻线速度同样低于普通巡航：太阳系轨道 1180 × 0.12 ≈ 142，一圈约 52.4 秒。
+    expect(UNIVERSES.solar.hunterOrbit * HUNTER_PATROL_ANGULAR_SPEED).toBeLessThan(cruise);
+    expect((Math.PI * 2) / HUNTER_PATROL_ANGULAR_SPEED).toBeGreaterThan(50);
+  });
+
+  it('地图尺度与曲率电容：声纳覆盖提升、单次满槽超曲率也飞不出太阳系半径', () => {
+    // 满槽 100：消耗 36/s ≈ 2.78 秒，回充 22/s ≈ 4.55 秒。
+    expect(WARP_CAP_MAX / WARP_CAP_DRAIN).toBeCloseTo(2.78, 2);
+    expect(WARP_CAP_MAX / WARP_CAP_RECHARGE).toBeCloseTo(4.55, 2);
+    const solar = UNIVERSES.solar;
+    const baseCoverage = (getScanRadius(fresh()) / solar.mapRadius) ** 2;
+    const antennaState = fresh();
+    antennaState.modules.add('antenna');
+    const antennaCoverage = (getScanRadius(antennaState) / solar.mapRadius) ** 2;
+    expect(baseCoverage).toBeGreaterThan(0.02);
+    expect(antennaCoverage).toBeGreaterThan(0.035);
+    // 以终端速度飞完整个电容（未计起步加速与追踪消耗）也覆盖不了太阳系半径 2900。
+    const capBurst = getTerminalSpeed(SHIP_HYPER_THRUST) * (WARP_CAP_MAX / WARP_CAP_DRAIN);
+    expect(capBurst).toBeLessThan(solar.mapRadius);
+    // 太阳系直径 5800：加速巡航约 17 秒、超曲率约 7.3 秒。
+    expect((solar.mapRadius * 2) / getTerminalSpeed(SHIP_BOOST_THRUST)).toBeGreaterThan(15);
+    expect((solar.mapRadius * 2) / getTerminalSpeed(SHIP_HYPER_THRUST)).toBeGreaterThan(6.5);
   });
 
   it('猎手警戒等级：每次截断 +1（上限 4），追踪更快、扫描间隔更短', () => {
     const calm = fresh();
     expect(getHunterAlertLevel(calm)).toBe(0);
-    expect(getHunterHuntSpeed(calm)).toBe(280);
+    expect(getHunterHuntSpeed(calm)).toBe(230);
     expect(getHunterSweepInterval(calm)).toBe(14);
 
     const once = fresh({ interceptCount: 1 });
-    expect(getHunterHuntSpeed(once)).toBe(290);
+    expect(getHunterHuntSpeed(once)).toBe(240);
     expect(getHunterSweepInterval(once)).toBeCloseTo(12.8, 5);
 
     const capped = fresh({ interceptCount: HUNTER_ALERT_MAX + 10 });
-    expect(getHunterHuntSpeed(capped)).toBe(280 + 10 * HUNTER_ALERT_MAX);
+    expect(getHunterHuntSpeed(capped)).toBe(230 + 10 * HUNTER_ALERT_MAX);
     expect(getHunterSweepInterval(capped)).toBeCloseTo(9.2, 5);
     // 负数或缺失按 0 级处理
     expect(getHunterAlertLevel({ interceptCount: -3 })).toBe(0);
@@ -544,11 +584,13 @@ describe('终章、声纳与辅助规则', () => {
     expect(getEndingCopy('任意其他值').title).toBe(off.title);
   });
 
-  it('声纳 / 驱雾半径：监听天线 460，否则 340', () => {
+  it('声纳 / 驱雾半径：监听天线 560，否则 420', () => {
     const s = fresh();
-    expect(getScanRadius(s)).toBe(340);
+    expect(SONAR_RADIUS).toBe(420);
+    expect(SONAR_RADIUS_ANTENNA).toBe(560);
+    expect(getScanRadius(s)).toBe(420);
     s.modules.add('antenna');
-    expect(getScanRadius(s)).toBe(460);
+    expect(getScanRadius(s)).toBe(560);
   });
 
   it('二叉树辅助：教学阶段可用；正式探索默认关闭，回收芯片后恢复', () => {

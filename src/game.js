@@ -117,7 +117,7 @@ export function continueGame() {
   resetFog();
   const cfg = getUniverse(state.universe);
   if (cfg.remote) {
-    revealFogAt(cfg.id, state.ship.x, state.ship.y, 460);
+    revealFogAt(cfg.id, state.ship.x, state.ship.y, getScanRadius(state));
   }
   resetArchiveUi();
   resetHudUiState();

@@ -1,6 +1,7 @@
 // 三层独立战争迷雾画布（太阳系 / M31 / M51），以 destination-out 径向渐变擦除。
 import { state } from '../core/store.js';
 import { MINI_SIZE, getUniverse } from '../core/chapters.js';
+import { SONAR_RADIUS } from '../core/rules.js';
 
 function createFogLayer(color) {
   const canvas = document.createElement('canvas');
@@ -47,10 +48,10 @@ export function resetFog() {
     layer.ctx.fillStyle = getUniverse(id).fogColor;
     layer.ctx.fillRect(0, 0, MINI_SIZE, MINI_SIZE);
   });
-  revealFogAt('solar', 0, 0, 240);
-  revealFogAt('solar', state.ship.x, state.ship.y, 340);
-  revealFogAt('m31', 0, 0, 320);
-  revealFogAt('m51', 0, 0, 320);
+  revealFogAt('solar', 0, 0, 280);
+  revealFogAt('solar', state.ship.x, state.ship.y, SONAR_RADIUS);
+  revealFogAt('m31', 0, 0, SONAR_RADIUS);
+  revealFogAt('m51', 0, 0, SONAR_RADIUS);
 }
 
 /** 当前所在星系的迷雾画布（供小地图叠加）。 */

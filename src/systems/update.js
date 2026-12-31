@@ -12,6 +12,12 @@ import {
   EXPOSURE_HYPER_RATE,
   EXPOSURE_THRUST_RATE,
   SONAR_HIT_PADDING,
+  SHIP_THRUST,
+  SHIP_BOOST_THRUST,
+  SHIP_HYPER_THRUST,
+  WARP_CAP_MAX,
+  WARP_CAP_DRAIN,
+  WARP_CAP_RECHARGE,
   getDecayRate,
   SONAR_WAVE_SPEED,
 } from '../core/rules.js';
@@ -135,7 +141,7 @@ function updateMovement(dt) {
     applyEnvironmentForces(dt);
   }
 
-  const thrust = hyper ? 1260 : boost ? 580 : 320;
+  const thrust = hyper ? SHIP_HYPER_THRUST : boost ? SHIP_BOOST_THRUST : SHIP_THRUST;
   if (ax !== 0 || ay !== 0) {
     const ship = state.ship;
     ship.vx += ax * thrust * dt;
@@ -145,7 +151,7 @@ function updateMovement(dt) {
       state,
       (hyper ? EXPOSURE_HYPER_RATE : boost ? EXPOSURE_BOOST_RATE : EXPOSURE_THRUST_RATE) * dt
     );
-    if (hyper) state.warpCap = Math.max(0, state.warpCap - 36 * dt);
+    if (hyper) state.warpCap = Math.max(0, state.warpCap - WARP_CAP_DRAIN * dt);
     const exhaust = hyper ? 260 : boost ? 140 : 65;
     state.particles.push({
       x: ship.x - Math.cos(ship.angle) * 14,
@@ -160,7 +166,7 @@ function updateMovement(dt) {
   } else {
     // 静默断电完成前只按闲置速率降温——断电不是瞬间生效的零成本隐身。
     // 通信面板内闲置衰减为 0（getDecayRate）：猜错代价不能坐在面板里等掉，静默衰减保留。
-    state.warpCap = Math.min(100, state.warpCap + 22 * dt);
+    state.warpCap = Math.min(WARP_CAP_MAX, state.warpCap + WARP_CAP_RECHARGE * dt);
     state.exposure = Math.max(0, state.exposure - getDecayRate(state) * dt);
   }
   updateWarpCapUi();

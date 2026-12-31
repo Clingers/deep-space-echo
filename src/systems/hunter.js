@@ -7,6 +7,7 @@ import {
   HUNTER_CAUTION_FACTOR,
   HUNTER_CATCH_DISTANCE,
   HUNTER_LOCK_TIME,
+  HUNTER_PATROL_ANGULAR_SPEED,
   HUNTER_SIGHT_TRACK_FACTOR,
   HUNTER_SWEEP_MAX_RADIUS,
   HUNTER_SWEEP_REVEAL,
@@ -88,7 +89,7 @@ export function updateHunter(dt) {
     }
   } else {
     const orbit = universe.hunterOrbit;
-    h.orbitAngle += 0.16 * dt;
+    h.orbitAngle += HUNTER_PATROL_ANGULAR_SPEED * dt;
     const ease = Math.min(1, dt * 1.5);
     h.x += (Math.cos(h.orbitAngle) * orbit - h.x) * ease;
     h.y += (Math.sin(h.orbitAngle) * orbit - h.y) * ease;

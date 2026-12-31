@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { SOLAR_TARGETS } from '../../src/data/index.js';
+import { getPos } from '../../src/core/geometry.js';
 import {
   attachErrorCollector,
   closeArchive,
@@ -10,6 +12,25 @@ import {
   startGame,
   waitDecodeUnlocked,
 } from './helpers.js';
+
+/** 找一个离当前所有太阳系目标都大于 margin 的空旷位置（声纳半径扩大后避免误命中附近目标或掩体）。 */
+async function findEmptySpot(page, margin) {
+  const angles = await page.evaluate(() => ({ ...window.__game.state.angles }));
+  const pseudoState = { angles };
+  for (let ring = 900; ring <= 2700; ring += 100) {
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * Math.PI * 2;
+      const x = Math.cos(a) * ring;
+      const y = Math.sin(a) * ring;
+      const clear = SOLAR_TARGETS.every((obj) => {
+        const p = getPos(obj, pseudoState);
+        return Math.hypot(p.x - x, p.y - y) > margin;
+      });
+      if (clear) return { x, y };
+    }
+  }
+  throw new Error('未找到空旷位置');
+}
 
 test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门', () => {
   test('回收机遇号芯片：正式探索中可展开/收起二叉树辅助，快捷填入恢复', async ({ page }) => {
@@ -60,7 +81,7 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
     expect(errors).toEqual([]);
   });
 
-  test('回收旅行者号天线：声纳半径提升到 460，单次扫描只增加 13 暴露值', async ({ page }) => {
+  test('回收旅行者号天线：声纳半径提升到 560，单次扫描只增加 13 暴露值', async ({ page }) => {
     const errors = attachErrorCollector(page);
     await startGame(page);
     await completeTutorial(page);
@@ -79,17 +100,18 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
         tick();
       });
 
-    // 没有天线时：声纳半径 340，教学结束后扫描会增加 18 暴露值
+    // 没有天线时：声纳半径 420，教学结束后扫描会增加 18 暴露值
     // 先移到没有目标、也不在任何掩护区内的空旷位置，避免声纳波命中别的对象或吃到掩护减半
-    await page.evaluate(() => {
+    const emptySpot = await findEmptySpot(page, 700);
+    await page.evaluate(({ x, y }) => {
       const s = window.__game.state;
       s.ship.scanCd = 0;
       s.exposure = 0;
-      window.__game.actions.teleport(0, 700);
-    });
+      window.__game.actions.teleport(x, y);
+    }, emptySpot);
     await armExposurePeak();
     await page.keyboard.press('Space');
-    await expect.poll(() => page.evaluate(() => window.__game.state.sonarWaves[0]?.maxR ?? null)).toBe(340);
+    await expect.poll(() => page.evaluate(() => window.__game.state.sonarWaves[0]?.maxR ?? null)).toBe(420);
     await expect.poll(() => page.evaluate(() => window.__peakExposure)).toBeGreaterThan(17.5);
     const firstScanExposure = await page.evaluate(() => window.__peakExposure);
     expect(firstScanExposure).toBeLessThanOrEqual(18);
@@ -114,16 +136,17 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
     await expect(page.locator('#modAntenna')).toHaveClass(/active/);
     await expect(page.locator('#modChip')).toHaveClass(/active/);
 
-    // 装备天线后：半径 460，扫描只增加 13 暴露值
-    await page.evaluate(() => {
+    // 装备天线后：半径 560，扫描只增加 13 暴露值
+    const emptySpot2 = await findEmptySpot(page, 700);
+    await page.evaluate(({ x, y }) => {
       const s = window.__game.state;
       s.ship.scanCd = 0;
       s.exposure = 0;
-      window.__game.actions.teleport(0, 700);
-    });
+      window.__game.actions.teleport(x, y);
+    }, emptySpot2);
     await armExposurePeak();
     await page.keyboard.press('Space');
-    await expect.poll(() => page.evaluate(() => window.__game.state.sonarWaves[0]?.maxR ?? null)).toBe(460);
+    await expect.poll(() => page.evaluate(() => window.__game.state.sonarWaves[0]?.maxR ?? null)).toBe(560);
     await expect.poll(() => page.evaluate(() => window.__peakExposure)).toBeGreaterThan(12.5);
     const secondScanExposure = await page.evaluate(() => window.__peakExposure);
     expect(secondScanExposure).toBeLessThanOrEqual(13);
@@ -368,7 +391,7 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
       const s = window.__game.state;
       return { y: s.ship.y, zoom: s.cam.zoom, warpCap: s.warpCap, exposure: s.exposure, vy: s.ship.vy };
     });
-    expect(cruising.vy).toBeLessThan(-100); // 超曲率速度远高于普通推进 320
+    expect(cruising.vy).toBeLessThan(-100); // 超曲率速度远高于普通推进 240
     expect(cruising.zoom).toBeLessThan(0.85); // 超曲率镜头 0.62×
     expect(cruising.y).toBeLessThan(startPos.y - 20);
     await expect(page.locator('#warpCapVal')).not.toHaveText('100%');
