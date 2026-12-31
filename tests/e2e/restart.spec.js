@@ -21,6 +21,9 @@ test.describe('重新启航回归测试', () => {
 
     await page.keyboard.press('q');
     await expect.poll(() => page.evaluate(() => window.__game.state.silentMode)).toBe(true);
+    // 等 1 秒断电完成并让「静默断电完成」toast 先出现，避免它晚于后面的盲听提示覆盖 #toast。
+    await expect.poll(() => page.evaluate(() => window.__game.state.silentPowerDown)).toBeLessThanOrEqual(0);
+    await expect(page.locator('#toast .inner')).toContainText('静默断电完成');
     await page.keyboard.press('e');
     await expect.poll(() => page.evaluate(() => Boolean(window.__game.state.decoy))).toBe(true);
     await expect(page.locator('#btnDecoy')).toBeDisabled();

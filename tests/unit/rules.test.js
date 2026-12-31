@@ -9,8 +9,11 @@ import {
   DECODE_FAIL_REPEAT_EXPOSURE,
   DECODE_NEWCOMER_PROTECT_CLEARED,
   EXPOSURE_DANGER,
+  EXPOSURE_BOOST_RATE,
   EXPOSURE_DECAY_IDLE,
   EXPOSURE_DECAY_SILENT,
+  EXPOSURE_HYPER_RATE,
+  EXPOSURE_THRUST_RATE,
   EXPOSURE_HUNT,
   EXPOSURE_WARN,
   HUNTER_ALERT_MAX,
@@ -95,6 +98,9 @@ describe('暴露值规则', () => {
   it('P0 平衡数值：低衰减、辅助与猜错有代价、静默有冷却、猎手提速', () => {
     expect(EXPOSURE_DECAY_IDLE).toBe(2.5);
     expect(EXPOSURE_DECAY_SILENT).toBe(9);
+    expect(EXPOSURE_THRUST_RATE).toBe(3.5);
+    expect(EXPOSURE_BOOST_RATE).toBe(10.5);
+    expect(EXPOSURE_HYPER_RATE).toBe(18);
     expect(DECODE_FAIL_EXPOSURE).toBe(8);
     expect(DECODE_FAIL_FIRST_EXPOSURE).toBe(12);
     expect(DECODE_FAIL_REPEAT_EXPOSURE).toBe(20);
@@ -296,6 +302,24 @@ describe('猎手侦测规则', () => {
     // 太阳系直径 5800：加速巡航约 17 秒、超曲率约 7.3 秒。
     expect((solar.mapRadius * 2) / getTerminalSpeed(SHIP_BOOST_THRUST)).toBeGreaterThan(15);
     expect((solar.mapRadius * 2) / getTerminalSpeed(SHIP_HYPER_THRUST)).toBeGreaterThan(6.5);
+    // 移动暴露下调后，每 1000 单位的暴露代价回到地图减速前水平（±6% 以内）。
+    const perDistance = (rate, thrust) => (rate / getTerminalSpeed(thrust)) * 1000;
+    const oldPerDistance = [
+      (4.5 / getTerminalSpeed(320)) * 1000,
+      (14 / getTerminalSpeed(580)) * 1000,
+      (22 / getTerminalSpeed(1260)) * 1000,
+    ];
+    const newPerDistance = [
+      perDistance(EXPOSURE_THRUST_RATE, SHIP_THRUST),
+      perDistance(EXPOSURE_BOOST_RATE, SHIP_BOOST_THRUST),
+      perDistance(EXPOSURE_HYPER_RATE, SHIP_HYPER_THRUST),
+    ];
+    for (let i = 0; i < 3; i++) {
+      expect(newPerDistance[i] / oldPerDistance[i]).toBeGreaterThan(0.94);
+      expect(newPerDistance[i] / oldPerDistance[i]).toBeLessThan(1.06);
+    }
+    // 满槽超曲率（约 2.78 秒）约 +50 暴露（旧版 61），比第 37 条时的 22/s 低约 18%。
+    expect((EXPOSURE_HYPER_RATE * WARP_CAP_MAX) / WARP_CAP_DRAIN).toBeCloseTo(50, 6);
   });
 
   it('猎手警戒等级：每次截断 +1（上限 4），追踪更快、扫描间隔更短', () => {

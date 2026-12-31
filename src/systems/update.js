@@ -15,6 +15,7 @@ import {
   SHIP_THRUST,
   SHIP_BOOST_THRUST,
   SHIP_HYPER_THRUST,
+  SHIP_DAMP,
   WARP_CAP_MAX,
   WARP_CAP_DRAIN,
   WARP_CAP_RECHARGE,
@@ -171,7 +172,7 @@ function updateMovement(dt) {
   }
   updateWarpCapUi();
 
-  const damp = Math.pow(state.silentMode ? 0.65 : 0.28, dt);
+  const damp = Math.pow(state.silentMode ? 0.65 : SHIP_DAMP, dt);
   const ship = state.ship;
   ship.vx *= damp;
   ship.vy *= damp;

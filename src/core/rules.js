@@ -33,12 +33,17 @@ export function getTerminalSpeed(thrust, damp = SHIP_DAMP, dt = 1 / 60) {
   return (thrust * dt * k) / (1 - k);
 }
 
-/** 暴露值每分钟变化速率（%/s）：推进 / 加速 / 超曲率增加，闲置 / 静默衰减。 */
+/**
+ * 暴露值变化速率（%/s）：推进 / 加速 / 超曲率增加，闲置 / 静默衰减。
+ * 第 38 条随地图减速下调移动速率 4.5 / 14 / 22 → 3.5 / 10.5 / 18，使每单位距离的暴露代价回到减速前水平
+ * （终端速度约 187 / 342 / 793，每 1000 单位约 18.8 / 30.7 / 22.7 暴露，旧版约 18.1 / 31.1 / 22.5）；
+ * 满槽超曲率（100 电容 ÷ 36/s ≈ 2.78 秒）的代价约 50 暴露（此前 61）。
+ */
 export const EXPOSURE_DECAY_IDLE = 2.5;
 export const EXPOSURE_DECAY_SILENT = 9;
-export const EXPOSURE_THRUST_RATE = 4.5;
-export const EXPOSURE_BOOST_RATE = 14;
-export const EXPOSURE_HYPER_RATE = 22;
+export const EXPOSURE_THRUST_RATE = 3.5;
+export const EXPOSURE_BOOST_RATE = 10.5;
+export const EXPOSURE_HYPER_RATE = 18;
 
 /**
  * 破译与发报的暴露代价（%）。辅助功能不是免费午餐：快捷操作比手动操作更容易暴露。
