@@ -8,12 +8,11 @@ import { showToast } from '../ui/feedback.js';
 import {
   addExposure,
   EXPOSURE_BOOST_RATE,
-  EXPOSURE_DECAY_IDLE,
-  EXPOSURE_DECAY_SILENT,
   EXPOSURE_HIGH_WARN,
   EXPOSURE_HYPER_RATE,
   EXPOSURE_THRUST_RATE,
   SONAR_HIT_PADDING,
+  getDecayRate,
   SONAR_WAVE_SPEED,
 } from '../core/rules.js';
 import { BODIES, PROBES, GALAXIES, WARP_GATES } from '../data/index.js';
@@ -160,12 +159,9 @@ function updateMovement(dt) {
     });
   } else {
     // 静默断电完成前只按闲置速率降温——断电不是瞬间生效的零成本隐身。
-    const silentActive = state.silentMode && !(state.silentPowerDown > 0);
+    // 通信面板内闲置衰减为 0（getDecayRate）：猜错代价不能坐在面板里等掉，静默衰减保留。
     state.warpCap = Math.min(100, state.warpCap + 22 * dt);
-    state.exposure = Math.max(
-      0,
-      state.exposure - (silentActive ? EXPOSURE_DECAY_SILENT : EXPOSURE_DECAY_IDLE) * dt
-    );
+    state.exposure = Math.max(0, state.exposure - getDecayRate(state) * dt);
   }
   updateWarpCapUi();
 

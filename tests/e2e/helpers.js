@@ -38,8 +38,15 @@ export async function openCommById(page, objectId) {
   await expect(page.locator('#phaseDecode')).toBeVisible();
 }
 
+/** 等待听完一遍信号、答题门解锁（教学 / 已破译重访立即解锁；最长信号约 6 秒）。 */
+export async function waitDecodeUnlocked(page) {
+  await expect(page.locator('#manualDecodeInput')).toBeEnabled({ timeout: 15_000 });
+}
+
 /** 点击破译选项，并等待 260ms 后自动切到发报阶段。 */
 export async function decodeByChoice(page, word) {
+  await waitDecodeUnlocked(page);
+  await expect(page.locator(`#choiceGrid button[data-w="${word}"]`)).toBeEnabled({ timeout: 15_000 });
   await page.click(`#choiceGrid button[data-w="${word}"]`);
   await expect(page.locator('#phaseReply')).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__game.state.gameState)).toBe('reply');

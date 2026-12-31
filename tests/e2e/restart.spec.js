@@ -6,6 +6,7 @@ import {
   openCommById,
   startGame,
   unlockEndingPrereqs,
+  waitDecodeUnlocked,
 } from './helpers.js';
 
 test.describe('重新启航回归测试', () => {
@@ -41,6 +42,7 @@ test.describe('重新启航回归测试', () => {
     await expect(page.locator('#rxMorseStrip')).toContainText('盲听锁定');
     await expect(page.locator('#choiceGrid')).toBeHidden();
     await expect(page.locator('#blindBadge')).toBeVisible();
+    await waitDecodeUnlocked(page);
     await page.fill('#manualDecodeInput', 'SILENT');
     await page.press('#manualDecodeInput', 'Enter');
     await expect(page.locator('#phaseReply')).toBeVisible();

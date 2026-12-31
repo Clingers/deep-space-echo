@@ -4,6 +4,9 @@ import { findObject } from '../../src/data/index.js';
 import {
   DECODE_ASSIST_EXPOSURE,
   DECODE_FAIL_EXPOSURE,
+  DECODE_FAIL_FIRST_EXPOSURE,
+  DECODE_FAIL_REPEAT_EXPOSURE,
+  DECODE_NEWCOMER_PROTECT_CLEARED,
   EXPOSURE_DANGER,
   EXPOSURE_DECAY_IDLE,
   EXPOSURE_DECAY_SILENT,
@@ -22,7 +25,6 @@ import {
   SILENT_COOLDOWN,
   SILENT_POWER_DOWN,
   TUTORIAL_CALIBRATION_RADIUS,
-  TX_AUTOFILL_EXPOSURE,
   TX_SUBMIT_EXPOSURE,
   WARP_ARRIVAL_DROP,
   WARP_GATE_EXPOSURE,
@@ -40,6 +42,9 @@ import {
   chooseEmergencyJumpPoint,
   exposureMultiplier,
   getEndingCopy,
+  getAutofillExposure,
+  getDecodeFailExposure,
+  getDecayRate,
   getEndingPrerequisites,
   getExposureLevel,
   getHunterAlertLevel,
@@ -56,6 +61,7 @@ import {
   isSignalNoisy,
   isSilentHidden,
   normalizeAnswer,
+  shuffleChoices,
 } from '../../src/core/rules.js';
 
 function fresh(overrides = {}) {
@@ -78,9 +84,11 @@ describe('暴露值规则', () => {
     expect(EXPOSURE_DECAY_IDLE).toBe(2.5);
     expect(EXPOSURE_DECAY_SILENT).toBe(9);
     expect(DECODE_FAIL_EXPOSURE).toBe(8);
-    expect(DECODE_ASSIST_EXPOSURE).toBe(10);
+    expect(DECODE_FAIL_FIRST_EXPOSURE).toBe(12);
+    expect(DECODE_FAIL_REPEAT_EXPOSURE).toBe(20);
+    expect(DECODE_NEWCOMER_PROTECT_CLEARED).toBe(3);
+    expect(DECODE_ASSIST_EXPOSURE).toBe(18);
     expect(TX_SUBMIT_EXPOSURE).toBe(10);
-    expect(TX_AUTOFILL_EXPOSURE).toBe(8);
     expect(SILENT_COOLDOWN).toBe(6);
     expect(SILENT_POWER_DOWN).toBe(1.0);
     expect(PHASE_SILENT_COOLDOWN).toBe(3);
@@ -358,17 +366,64 @@ describe('接收破译', () => {
     expect(canEarnBlindReward(s2, { id: 'venus', rx: 'ACID' })).toBe(true);
   });
 
-  it('破译失败代价：正式探索 +8（掩护减半），教学阶段豁免；猜错会取消该信号的盲听资格', () => {
+  it('破译失败代价：盲听 +8、非盲听第一次 +12（掩护减半），教学阶段豁免；猜错会取消该信号的盲听资格', () => {
     const s = fresh({ tutorialDone: true, exposure: 10 });
     expect(applyDecodeFailure(s, { blind: true, objId: 'mars' })).toBe(18);
     expect(s.blindFailed.has('mars')).toBe(true);
     s.coverType = 'asteroid';
-    expect(applyDecodeFailure(s)).toBe(22);
+    expect(applyDecodeFailure(s)).toBe(24); // 非盲听第一次 +12，掩护减半 +6
 
     // 教学阶段：暴露值不变，但盲听资格仍会被取消
     const t = fresh({ exposure: 10, sessionBlind: true });
     expect(applyDecodeFailure(t, { blind: true, objId: 'mars' })).toBe(10);
     expect(t.blindFailed.has('mars')).toBe(true);
+  });
+});
+
+describe('堵猜测绕过（最小版）', () => {
+  it('shuffleChoices：注入固定 rng 顺序变化，且不修改原数组', () => {
+    const choices = ['DONT', 'HOME', 'DENT'];
+    const seq = [0, 0];
+    const shuffled = shuffleChoices(choices, () => seq.shift());
+    expect(shuffled).toEqual(['HOME', 'DENT', 'DONT']);
+    expect(choices).toEqual(['DONT', 'HOME', 'DENT']);
+    expect([...shuffled].sort()).toEqual([...choices].sort());
+  });
+
+  it('shuffleChoices：1000 次洗牌答案位置三档分布均 >25%（防洗牌实现写歪）', () => {
+    const counts = [0, 0, 0];
+    for (let i = 0; i < 1000; i++) {
+      counts[shuffleChoices(['ANSWER', 'B', 'C']).indexOf('ANSWER')] += 1;
+    }
+    for (const c of counts) expect(c).toBeGreaterThan(250);
+  });
+
+  it('getDecodeFailExposure：第 1/2/3 次为 12/20/20，新手保护第一次与盲听恒为 8', () => {
+    expect(getDecodeFailExposure(1)).toBe(12);
+    expect(getDecodeFailExposure(2)).toBe(20);
+    expect(getDecodeFailExposure(3)).toBe(20);
+    expect(getDecodeFailExposure(1, { protectedFirst: true })).toBe(8);
+    expect(getDecodeFailExposure(2, { protectedFirst: true })).toBe(20);
+    expect(getDecodeFailExposure(1, { blind: true })).toBe(8);
+    expect(getDecodeFailExposure(3, { blind: true })).toBe(8);
+  });
+
+  it('getAutofillExposure：词长 1/2/3/4 → 7/10/13/16', () => {
+    expect(getAutofillExposure('E')).toBe(7);
+    expect(getAutofillExposure('OK')).toBe(10);
+    expect(getAutofillExposure('VGR')).toBe(13);
+    expect(getAutofillExposure('HEAR')).toBe(16);
+  });
+
+  it('getDecayRate：面板内闲置为 0，探索为 2.5，静默完成断电为 9（面板内保留）', () => {
+    expect(getDecayRate(fresh({ gameState: 'decode' }))).toBe(0);
+    expect(getDecayRate(fresh({ gameState: 'reply' }))).toBe(0);
+    expect(getDecayRate(fresh({ gameState: 'explore' }))).toBe(2.5);
+    expect(getDecayRate(fresh({ gameState: 'decode', silentMode: true, silentPowerDown: 0 }))).toBe(9);
+    expect(getDecayRate(fresh({ gameState: 'explore', silentMode: true, silentPowerDown: 0 }))).toBe(9);
+    // 静默断电未完成：面板内按闲置口径为 0，探索中为 2.5
+    expect(getDecayRate(fresh({ gameState: 'decode', silentMode: true, silentPowerDown: 0.5 }))).toBe(0);
+    expect(getDecayRate(fresh({ gameState: 'explore', silentMode: true, silentPowerDown: 0.5 }))).toBe(2.5);
   });
 });
 

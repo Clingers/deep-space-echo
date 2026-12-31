@@ -111,6 +111,17 @@ export function createInitialState({ zoom = 1 } = {}) {
     activeObj: null,
     blindMode: false, // 常驻设置：下一条信号是否盲听锁定
     sessionBlind: false, // 当前通信会话在打开面板时锁定的盲听状态
+    // 当前破译会话：听完一遍才解锁答题；猜错计数 / 锁选项 / 信号干扰（须重播一遍）。
+    decodeSession: {
+      objId: null,
+      listened: false,
+      attempts: 0,
+      choicesLocked: false,
+      interference: false,
+      wrongWords: [],
+    },
+    // 各对象猜错记录（内存保留，关面板不清零，防重开洗白；不进存档，读档洗白留待完整版）。
+    decodeAttempts: {},
     treeVisible: true,
     inStorm: false,
     jupiterBurstActive: false,

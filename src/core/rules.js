@@ -19,11 +19,48 @@ export const EXPOSURE_THRUST_RATE = 4.5;
 export const EXPOSURE_BOOST_RATE = 14;
 export const EXPOSURE_HYPER_RATE = 22;
 
-/** 破译与发报的暴露代价（%）。辅助功能不是免费午餐：快捷操作比手动操作更容易暴露。 */
+/**
+ * 破译与发报的暴露代价（%）。辅助功能不是免费午餐：快捷操作比手动操作更容易暴露。
+ * 猜错按次升级（堵三选一纯猜）：第一次 +12 并锁定选项，第二次起 +20 并触发信号干扰；
+ * 盲听猜错与新手保护期（已破译 < 3 个对象时的第一次猜错）维持平价 +8、不锁选项。
+ */
 export const DECODE_FAIL_EXPOSURE = 8;
-export const DECODE_ASSIST_EXPOSURE = 10;
+export const DECODE_FAIL_FIRST_EXPOSURE = 12;
+export const DECODE_FAIL_REPEAT_EXPOSURE = 20;
+export const DECODE_NEWCOMER_PROTECT_CLEARED = 3;
+export const DECODE_ASSIST_EXPOSURE = 18;
 export const TX_SUBMIT_EXPOSURE = 10;
-export const TX_AUTOFILL_EXPOSURE = 8;
+
+/** 第 attempt 次（从 1 起）猜错的暴露代价。 */
+export function getDecodeFailExposure(attempt, { blind = false, protectedFirst = false } = {}) {
+  if (blind || (protectedFirst && attempt <= 1)) return DECODE_FAIL_EXPOSURE;
+  return attempt <= 1 ? DECODE_FAIL_FIRST_EXPOSURE : DECODE_FAIL_REPEAT_EXPOSURE;
+}
+
+/** 快捷填入回复的暴露代价：按词长计费（4 + 3 × 词长），手动敲电键仍为 0。 */
+export function getAutofillExposure(word) {
+  return 4 + 3 * normalizeAnswer(word).length;
+}
+
+/** 洗牌破译选项（Fisher–Yates），避免数据层「答案恒为第一项」被位置记忆绕过。 */
+export function shuffleChoices(choices, rng = Math.random) {
+  const arr = [...choices];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+/**
+ * 闲置暴露衰减速率（%/s）：静默完成断电后 9；通信面板（decode/reply）内闲置为 0，
+ * 猜错代价不能坐在面板里等掉（静默的断电 / 冷却成本仍是真实约束，故静默衰减保留）。
+ */
+export function getDecayRate(state) {
+  if (isSilentHidden(state)) return EXPOSURE_DECAY_SILENT;
+  if (state.gameState === 'decode' || state.gameState === 'reply') return 0;
+  return EXPOSURE_DECAY_IDLE;
+}
 
 /** 静默退出后的传感器冷却（秒）：期间无法再次进入静默，避免把静默当成零成本开关。 */
 export const SILENT_COOLDOWN = 6;
@@ -188,12 +225,15 @@ export function canEarnBlindReward(state, obj) {
 }
 
 /**
- * 破译猜错的代价：增加暴露值；盲听中猜错还会永久取消该信号的盲听奖励资格。
- * 教学阶段由 addExposure 自身豁免暴露惩罚。
+ * 破译猜错的代价：按次计费增加暴露值（见 getDecodeFailExposure）；
+ * 盲听中猜错还会永久取消该信号的盲听奖励资格。教学阶段由 addExposure 自身豁免暴露惩罚。
  */
-export function applyDecodeFailure(state, { blind = false, objId = null } = {}) {
+export function applyDecodeFailure(
+  state,
+  { blind = false, objId = null, attempt = 1, protectedFirst = false } = {}
+) {
   if (blind && objId) state.blindFailed.add(objId);
-  return addExposure(state, DECODE_FAIL_EXPOSURE);
+  return addExposure(state, getDecodeFailExposure(attempt, { blind, protectedFirst }));
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   grantModule,
   solveWithAutofill,
   startGame,
+  waitDecodeUnlocked,
 } from './helpers.js';
 
 test.describe('多星系跃迁：M31 第二章与 M51 第三章', () => {
@@ -307,6 +308,7 @@ test.describe('多星系跃迁：M31 第二章与 M51 第三章', () => {
 
     // 在 M51 内再次打开 M51 卡片时不应再显示「跃迁进入 M51」
     await page.evaluate(() => window.__game.actions.openCommById('m51'));
+    await waitDecodeUnlocked(page);
     await page.click('#choiceGrid button[data-w="RING"]');
     await expect(page.locator('#phaseReply')).toBeVisible();
     await page.click('#btnAutoFillTx');
@@ -329,6 +331,7 @@ test.describe('多星系跃迁：M31 第二章与 M51 第三章', () => {
     await expect(page.locator('#commTitle')).toHaveText('06 火星');
 
     // 破译成功后 260ms 才会自动切到发报阶段；在倒计时内立刻触发跨星系跃迁
+    await waitDecodeUnlocked(page);
     await page.click('#choiceGrid button[data-w="DONT"]');
     await expect(page.locator('#decodeMsg')).toContainText('破译成功');
     await page.evaluate(() => window.__game.actions.warpToUniverse('m31'));

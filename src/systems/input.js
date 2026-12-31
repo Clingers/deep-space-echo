@@ -28,6 +28,7 @@ import {
   clearTx,
   closeComm,
   fillTx,
+  replayCommSignal,
   submitTx,
   toggleBlindMode,
   txDown,
@@ -36,7 +37,6 @@ import {
 import { closeArchiveCard, openDrawer } from '../ui/archive.js';
 import { openGateModal, warpToUniverse } from './warp.js';
 import { resetJoystick, updateJoystickFromPoint, updateJoystickVisibility } from '../ui/joystick.js';
-import { playObjectLoop } from '../ui/morse-playback.js';
 import { resizeWorldCanvas } from './render-world.js';
 
 function on(id, event, handler, options) {
@@ -127,9 +127,7 @@ export function bindInput() {
   // ---- 通信面板：破译 ----
   on('btnBlindMode', 'click', () => toggleBlindMode());
   on('btnToggleTree', 'click', toggleTreeAssist);
-  on('btnReplay', 'click', () => {
-    if (state.activeObj) playObjectLoop(state.activeObj);
-  });
+  on('btnReplay', 'click', () => replayCommSignal());
   on('btnQuickDecode', 'click', () => {
     if (state.activeObj) checkDecode(state.activeObj.rx, { assist: true });
   });
