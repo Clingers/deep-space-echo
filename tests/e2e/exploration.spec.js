@@ -8,6 +8,7 @@ import {
   openCommById,
   solveWithAutofill,
   startGame,
+  waitDecodeUnlocked,
 } from './helpers.js';
 
 test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门', () => {
@@ -259,8 +260,9 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
         window.__game.state.exposure = 0;
       });
 
-    // 1) 快捷破译：按钮明确标注「辅助」，直接填入答案但暴露 +10，不授盲听印章
+    // 1) 快捷破译：按钮明确标注「辅助」，听完一遍解锁后直接填入答案但暴露 +18，不授盲听印章
     await openCommById(page, 'mars');
+    await waitDecodeUnlocked(page);
     await expect(page.locator('#btnQuickDecode')).toContainText('辅助');
     await expect(page.locator('#choiceHint')).toBeVisible();
     await expect(page.locator('#choiceHint')).toContainText('不获得盲听印章');
@@ -268,11 +270,11 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
     await armPeak();
     await page.click('#btnQuickDecode');
     await expect(page.locator('#decodeMsg')).toContainText('辅助破译：「DONT」');
-    await expect(page.locator('#decodeMsg')).toContainText('暴露 +10%');
+    await expect(page.locator('#decodeMsg')).toContainText('暴露 +18%');
     await expect(page.locator('#phaseReply')).toBeVisible();
     const quickPeak = await readPeak();
-    expect(quickPeak).toBeGreaterThan(9.8);
-    expect(quickPeak).toBeLessThanOrEqual(10);
+    expect(quickPeak).toBeGreaterThan(17.8);
+    expect(quickPeak).toBeLessThanOrEqual(18);
     const afterQuickDecode = await page.evaluate(() => {
       const s = window.__game.state;
       return {
@@ -286,22 +288,22 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
     // 教学阶段已经掌握 E；快捷破译仍会记录已掌握字母，但不授予盲听字母
     expect(afterQuickDecode.mastered).toEqual(['D', 'E', 'N', 'O', 'T']);
 
-    // 2) 快捷填入回复：按钮标注「辅助」，首次点击暴露 +8，重复点击不重复计费
+    // 2) 快捷填入回复：按钮标注「辅助」，首次点击按词长计费（HEAR 4 字母 +16），重复点击不重复计费
     await expect(page.locator('#btnAutoFillTx')).toBeVisible();
     await expect(page.locator('#btnAutoFillTx')).toContainText('辅助');
     await resetExposure();
     await armPeak();
     await page.click('#btnAutoFillTx');
-    await expect(page.locator('#replyMsg')).toContainText('暴露 +8%');
+    await expect(page.locator('#replyMsg')).toContainText('暴露 +16%');
     const fillPeak = await readPeak();
-    expect(fillPeak).toBeGreaterThan(7.8);
-    expect(fillPeak).toBeLessThanOrEqual(8);
+    expect(fillPeak).toBeGreaterThan(15.8);
+    expect(fillPeak).toBeLessThanOrEqual(16);
     expect(await page.evaluate(() => window.__game.state.txLetters.join(' '))).toBe('.... . .- .-.');
     const beforeRepeat = await page.evaluate(() => window.__game.state.exposure);
     await page.click('#btnAutoFillTx');
     await page.waitForTimeout(80);
     const afterRepeat = await page.evaluate(() => window.__game.state.exposure);
-    expect(afterRepeat).toBeLessThan(beforeRepeat); // 只自然衰减，没有再次 +8
+    expect(afterRepeat).toBeLessThanOrEqual(beforeRepeat); // 面板内闲置不衰减，且没有再次计费
 
     // 3) 发送回音：无论手动还是辅助填入，提交统一 +10 暴露
     await resetExposure();
@@ -313,7 +315,7 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
     expect(sendPeak).toBeLessThanOrEqual(10);
     await closeArchive(page);
 
-    // 4) 选项只是低难度兜底：正式探索中选错 +8 暴露；之后选对不额外计费，也不算盲听
+    // 4) 选项只是低难度兜底：新手保护期（已破译 <3）选错 +8 且不锁选项；之后选对不额外计费，也不算盲听
     await openCommById(page, 'mars');
     await expect(page.locator('#choiceGrid')).toBeVisible();
     await resetExposure();
@@ -525,6 +527,65 @@ test.describe('正式探索：模块、掩护区、静默、诱饵与穿梭门',
     expect(neptune.sweepCd).toBeGreaterThan(0);
     expect(neptune.sweepCd).toBeLessThanOrEqual(1.5);
     expect(neptune.logs.some((t) => t.includes('暗影猎手已截获你的回复'))).toBe(true);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('堵猜测绕过：听完解锁、猜错锁选项、连错干扰重播、关面板尝试不清零', async ({ page }) => {
+    test.setTimeout(90_000);
+    const errors = attachErrorCollector(page);
+    await startGame(page);
+    await completeTutorial(page);
+    await grantModule(page, 'chip');
+    // 退出新手保护期（已破译 >=3），验证正式惩罚结构
+    await page.evaluate(() => {
+      window.__game.state.cleared.add('__pad1');
+      window.__game.state.cleared.add('__pad2');
+      window.__game.state.exposure = 0;
+    });
+
+    // 打开面板：听完一遍前选项 / 手动输入 / 快捷破译全部禁用，播完后启用
+    await openCommById(page, 'mars');
+    await expect(page.locator('#choiceGrid button[data-w="HOME"]')).toBeDisabled();
+    await expect(page.locator('#manualDecodeInput')).toBeDisabled();
+    await expect(page.locator('#btnQuickDecode')).toBeDisabled();
+    await waitDecodeUnlocked(page);
+    await expect(page.locator('#choiceGrid button[data-w="HOME"]')).toBeEnabled();
+
+    // 第一次猜错：+12 且选项全锁，手动输入仍可用
+    await page.click('#choiceGrid button[data-w="HOME"]');
+    await expect(page.locator('#decodeMsg')).toContainText('暴露 +12%');
+    await expect(page.locator('#choiceGrid button[data-w="DONT"]')).toBeDisabled();
+    await expect(page.locator('#manualDecodeInput')).toBeEnabled();
+
+    // 第二次猜错（手动打字计入同一次数）：+20 触发信号干扰，答题区锁定、快捷破译作逃生口
+    await page.fill('#manualDecodeInput', 'DENT');
+    await page.click('#btnManualDecode');
+    await expect(page.locator('#decodeMsg')).toContainText('暴露 +20%');
+    await expect(page.locator('#decodeMsg')).toContainText('信号干扰');
+    await expect(page.locator('#manualDecodeInput')).toBeDisabled();
+    await expect(page.locator('#btnQuickDecode')).toBeEnabled();
+
+    // 完整重播一遍后解锁，手动输入正确答案进入发报阶段
+    await waitDecodeUnlocked(page);
+    await page.fill('#manualDecodeInput', 'DONT');
+    await page.click('#btnManualDecode');
+    await expect(page.locator('#phaseReply')).toBeVisible();
+    await page.click('#btnCloseComm');
+    await expect.poll(() => page.evaluate(() => window.__game.state.gameState)).toBe('explore');
+
+    // 关面板重开同一对象尝试次数不清零：金星猜错一次后关闭再打开，选项仍锁定
+    await openCommById(page, 'venus');
+    await waitDecodeUnlocked(page);
+    await page.click('#choiceGrid button[data-w="HEAT"]');
+    await expect(page.locator('#decodeMsg')).toContainText('暴露 +12%');
+    await page.click('#btnCloseComm');
+    await expect.poll(() => page.evaluate(() => window.__game.state.gameState)).toBe('explore');
+    await openCommById(page, 'venus');
+    await waitDecodeUnlocked(page);
+    await expect(page.locator('#choiceGrid button[data-w="ACID"]')).toBeDisabled();
+    await expect(page.locator('#manualDecodeInput')).toBeEnabled();
+    expect(await page.evaluate(() => window.__game.state.decodeSession.attempts)).toBe(1);
 
     expect(errors).toEqual([]);
   });

@@ -153,8 +153,11 @@ export function highlightRx(idx) {
     });
 }
 
-/** 循环播放观测对象的接收信号（声音 + 接收条高亮 + 二叉树 + 示波器脉冲）。 */
-export function playObjectLoop(obj) {
+/**
+ * 循环播放观测对象的接收信号（声音 + 接收条高亮 + 二叉树 + 示波器脉冲）。
+ * onFirstComplete 在每一遍播完时回调（通信面板据此解锁答题 / 解除信号干扰）。
+ */
+export function playObjectLoop(obj, { onFirstComplete = null } = {}) {
   cancelPlayback();
   const token = state.playbackToken;
   const letters = obj.rx.toUpperCase().split('');
@@ -208,13 +211,14 @@ export function playObjectLoop(obj) {
       if (state.playbackToken !== token) return;
       highlightRx(-1);
       renderTree('', false);
+      if (onFirstComplete) onFirstComplete();
     }, t)
   );
   state.timers.push(
     setTimeout(() => {
       if (state.playbackToken !== token) return;
       if (state.gameState === 'decode' && state.activeObj && state.activeObj.id === obj.id) {
-        playObjectLoop(obj);
+        playObjectLoop(obj, { onFirstComplete });
       }
     }, t + 1200)
   );

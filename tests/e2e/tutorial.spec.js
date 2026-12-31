@@ -7,6 +7,7 @@ import {
   openCommById,
   startGame,
   typeReplyByMorse,
+  waitDecodeUnlocked,
 } from './helpers.js';
 
 test.describe('新手引导与通信主流程', () => {
@@ -167,6 +168,7 @@ test.describe('新手引导与通信主流程', () => {
     await page.evaluate(() => {
       window.__game.state.exposure = 48;
     });
+    await waitDecodeUnlocked(page);
     await page.fill('#manualDecodeInput', 'dont');
     await page.click('#btnManualDecode');
     await expect(page.locator('#decodeMsg')).toContainText('破译成功：「DONT」');
@@ -245,6 +247,7 @@ test.describe('新手引导与通信主流程', () => {
     ).toEqual({ blindMode: true, sessionBlind: false });
 
     // 当前信号手动破译成功：不算盲听，不清零暴露、不盖金章
+    await waitDecodeUnlocked(page);
     await page.fill('#manualDecodeInput', 'DONT');
     await page.press('#manualDecodeInput', 'Enter');
     await expect(page.locator('#phaseReply')).toBeVisible();
@@ -271,6 +274,7 @@ test.describe('新手引导与通信主流程', () => {
     await page.evaluate(() => {
       window.__game.state.exposure = 30;
     });
+    await waitDecodeUnlocked(page);
     await page.fill('#manualDecodeInput', 'home');
     await page.click('#btnManualDecode');
     await expect(page.locator('#decodeMsg')).toContainText('不匹配');

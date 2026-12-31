@@ -4,8 +4,7 @@ import { state } from '../core/store.js';
 import { MORSE_MAP, decodeMorse, encodeWord, prettyMorse } from '../core/morse.js';
 import {
   DECODE_ASSIST_EXPOSURE,
-  DECODE_FAIL_EXPOSURE,
-  TX_AUTOFILL_EXPOSURE,
+  DECODE_NEWCOMER_PROTECT_CLEARED,
   TX_SUBMIT_EXPOSURE,
   addExposure,
   applyDecodeFailure,
@@ -13,11 +12,14 @@ import {
   applyReplySuccess,
   canAccessEnding,
   canUseAssist,
+  getAutofillExposure,
+  getDecodeFailExposure,
   getEndingCopy,
   isDecodeAccepted,
   isReplyAccepted,
   isSignalNoisy,
   normalizeAnswer,
+  shuffleChoices,
 } from '../core/rules.js';
 import { evaluateAchievements } from '../core/achievements.js';
 import { saveGame } from '../core/save.js';
@@ -42,6 +44,72 @@ function setMessage(id, text, color) {
   if (!el) return;
   el.style.color = color;
   el.textContent = text;
+}
+
+/**
+ * 同步破译答题门：听完一遍信号前选项 / 手动输入 / 快捷破译全部禁用；
+ * 猜错锁定后选项全锁（手动输入保留）；信号干扰期答题区锁定、须重播一遍，
+ * 快捷破译仍可用作付费逃生口。已猜错的选项词保持禁用。
+ */
+function syncDecodeGate() {
+  const session = state.decodeSession;
+  const canAnswer = session.listened && !session.interference;
+  $('choiceGrid')
+    .querySelectorAll('button')
+    .forEach((btn) => {
+      btn.disabled =
+        !canAnswer || session.choicesLocked || session.wrongWords.includes(btn.getAttribute('data-w'));
+    });
+  $('manualDecodeInput').disabled = !canAnswer;
+  $('btnManualDecode').disabled = !canAnswer;
+  $('btnQuickDecode').disabled = !(session.listened || session.interference);
+  if (!state.sessionBlind) {
+    $('choiceHint').textContent = session.interference
+      ? '信号干扰中：完整重播一遍后可再作答（快捷破译仍可用）'
+      : session.listened
+        ? '可作答：选项仅作低难度辅助，不获得盲听印章；正式探索中选错会增加暴露值'
+        : '信号接收中…听完一遍后可作答（选项不获得盲听印章）';
+  }
+}
+
+/** 一遍信号播完：解锁答题并解除信号干扰（令牌已在播放层校验，这里再核对对象）。 */
+function handlePlaybackComplete(obj) {
+  const session = state.decodeSession;
+  if (state.gameState !== 'decode' || !state.activeObj || state.activeObj.id !== obj.id) return;
+  if (session.objId !== obj.id) return;
+  if (session.listened && !session.interference) return;
+  session.listened = true;
+  session.interference = false;
+  syncDecodeGate();
+}
+
+/** 重播当前信号（保留播完解锁回调；重播不重置已解锁状态）。 */
+export function replayCommSignal() {
+  const obj = state.activeObj;
+  if (obj) playObjectLoop(obj, { onFirstComplete: () => handlePlaybackComplete(obj) });
+}
+
+/** 清空当前破译会话（猜错记录已单独持久化在 decodeAttempts，不受影响）。 */
+function resetDecodeSession() {
+  state.decodeSession = {
+    objId: null,
+    listened: false,
+    attempts: 0,
+    choicesLocked: false,
+    interference: false,
+    wrongWords: [],
+  };
+}
+
+/** 把当前对象的猜错记录写入内存表，关面板重开不清零。 */
+function persistDecodeAttempts() {
+  const session = state.decodeSession;
+  if (!session.objId) return;
+  state.decodeAttempts[session.objId] = {
+    attempts: session.attempts,
+    choicesLocked: session.choicesLocked,
+    wrongWords: [...session.wrongWords],
+  };
 }
 
 export function renderRxStrip(obj) {
@@ -114,6 +182,18 @@ export function openComm(obj) {
   state.activeObj = obj;
   // 盲听在打开面板的一刻锁定整段信号：之后无法通过切换开关改变本信号的模式或补领奖励。
   state.sessionBlind = Boolean(state.blindMode);
+  // 破译会话：恢复该对象此前的猜错记录（关面板不清零）；听完一遍才解锁答题，
+  // 教学阶段与已破译对象重访豁免等待；此前连错两次以上的对象重开即处于信号干扰，须先听完一遍。
+  const record = state.decodeAttempts[obj.id] || { attempts: 0, choicesLocked: false, wrongWords: [] };
+  const listenExempt = !state.tutorialDone || state.cleared.has(obj.id);
+  state.decodeSession = {
+    objId: obj.id,
+    listened: listenExempt,
+    attempts: record.attempts,
+    choicesLocked: record.choicesLocked,
+    interference: !listenExempt && !state.sessionBlind && record.attempts >= 2,
+    wrongWords: [...record.wrongWords],
+  };
   state.txAutofilled = false;
   state.gameState = 'decode';
   updateJoystickVisibility();
@@ -144,7 +224,9 @@ export function openComm(obj) {
     $('maskedHint').classList.add('hidden');
   }
   renderRxStrip(obj);
-  $('choiceGrid').innerHTML = obj.choices
+  // 选项洗牌：数据层答案恒为第一项，靠渲染洗牌打散位置记忆；教学阶段保持可预期顺序。
+  const choices = state.tutorialDone ? shuffleChoices(obj.choices) : obj.choices;
+  $('choiceGrid').innerHTML = choices
     .map((word) => `<button type="button" class="btn mono choice-btn" data-w="${word}">${word}</button>`)
     .join('');
   $('choiceGrid')
@@ -152,15 +234,18 @@ export function openComm(obj) {
     .forEach((btn) => {
       btn.addEventListener('click', () => checkDecode(btn.getAttribute('data-w')));
     });
+  syncDecodeGate();
   syncCommPanelBounds();
   syncCommThreat();
-  playObjectLoop(obj);
+  playObjectLoop(obj, { onFirstComplete: () => handlePlaybackComplete(obj) });
   return true;
 }
 
 /**
  * 校验破译输入。
- * - 猜错：增加 DECODE_FAIL_EXPOSURE 暴露值；盲听锁定中猜错还会永久取消该信号的盲听奖励资格。
+ * - 答题门：听完一遍信号前不接受作答（快捷破译同理）；信号干扰期只允许快捷破译逃生。
+ * - 猜错：按次升级计费（选项与手动输入计入同一次数）；第一次锁选项，第二次起触发信号干扰须重播；
+ *   盲听猜错维持平价、不锁，并永久取消该信号的盲听奖励资格；新手保护期第一次平价不锁。
  * - 快捷破译（assist=true）：直接视为正确答案，但额外增加 DECODE_ASSIST_EXPOSURE 暴露值且不授予盲听奖励。
  */
 export function checkDecode(raw, { assist = false } = {}) {
@@ -170,6 +255,19 @@ export function checkDecode(raw, { assist = false } = {}) {
     setMessage('decodeMsg', '🎧 盲听锁定期间无法使用快捷破译', '#fcd34d');
     return;
   }
+  const session = state.decodeSession;
+  if (!assist && (!session.listened || session.interference)) {
+    setMessage(
+      'decodeMsg',
+      session.interference ? '信号干扰中：完整重播一遍后可再作答' : '信号接收中…听完一遍后可作答',
+      '#fcd34d'
+    );
+    return;
+  }
+  if (assist && !session.listened && !session.interference) {
+    setMessage('decodeMsg', '信号接收中…听完一遍后可作答', '#fcd34d');
+    return;
+  }
   const guess = normalizeAnswer(raw);
   if (!guess) {
     setMessage('decodeMsg', '请先输入破译单词', '#fcd34d');
@@ -177,6 +275,7 @@ export function checkDecode(raw, { assist = false } = {}) {
   }
   const answer = isDecodeAccepted(obj, guess);
   if (answer) {
+    delete state.decodeAttempts[obj.id];
     if (assist) addExposure(state, DECODE_ASSIST_EXPOSURE);
     AudioSys.chord();
     vibrate([20, 30, 20]);
@@ -200,15 +299,46 @@ export function checkDecode(raw, { assist = false } = {}) {
   } else {
     vibrate(40);
     state.stats.decodeFail = (state.stats.decodeFail || 0) + 1;
-    const lostBlind = state.sessionBlind && !state.blindFailed.has(obj.id);
-    if (state.sessionBlind) {
-      applyDecodeFailure(state, { blind: true, objId: obj.id });
-    } else {
-      addExposure(state, DECODE_FAIL_EXPOSURE);
+    session.attempts += 1;
+    if (obj.choices.includes(guess) && !session.wrongWords.includes(guess)) {
+      session.wrongWords.push(guess);
     }
+    const lostBlind = state.sessionBlind && !state.blindFailed.has(obj.id);
+    const protectedFirst =
+      !state.sessionBlind && session.attempts === 1 && state.cleared.size < DECODE_NEWCOMER_PROTECT_CLEARED;
+    const penalty = getDecodeFailExposure(session.attempts, {
+      blind: state.sessionBlind,
+      protectedFirst,
+    });
+    applyDecodeFailure(state, {
+      blind: state.sessionBlind,
+      objId: obj.id,
+      attempt: session.attempts,
+      protectedFirst,
+    });
+    let lockNote = '';
+    if (!state.sessionBlind && !protectedFirst) {
+      if (session.attempts === 1) {
+        session.choicesLocked = true;
+        lockNote = '，选项已锁定，请手动输入';
+      } else {
+        // 第二次起：信号干扰，答题区锁定并从头重播，完整听完一遍才解锁。
+        session.choicesLocked = true;
+        session.interference = true;
+        session.listened = false;
+        lockNote = '，信号干扰：完整重播一遍后可再作答';
+        playObjectLoop(obj, { onFirstComplete: () => handlePlaybackComplete(obj) });
+      }
+    }
+    persistDecodeAttempts();
+    syncDecodeGate();
     const blindNote = lostBlind ? '，盲听资格已取消' : state.sessionBlind ? '，盲听资格已失效' : '';
-    const penaltyNote = state.tutorialDone ? `（暴露 +${DECODE_FAIL_EXPOSURE}%）` : '';
-    setMessage('decodeMsg', `× 「${guess}」不匹配${blindNote}，请仔细听辨节奏${penaltyNote}`, '#fcd34d');
+    const penaltyNote = state.tutorialDone ? `（暴露 +${penalty}%）` : '';
+    setMessage(
+      'decodeMsg',
+      `× 「${guess}」不匹配${blindNote}${lockNote}，请仔细听辨节奏${penaltyNote}`,
+      '#fcd34d'
+    );
   }
 }
 
@@ -271,8 +401,8 @@ export function fillTx(word) {
 }
 
 /**
- * 发报阶段的「快捷填入」辅助：填入可接受回复，并在本次发报阶段首次使用时收取一次暴露代价
- * （TX_AUTOFILL_EXPOSURE，重复点击不重复计费）。盲听锁定或终章不提供该辅助。
+ * 发报阶段的「快捷填入」辅助：填入可接受回复，并在本次发报阶段首次使用时按词长收取一次
+ * 暴露代价（getAutofillExposure，重复点击不重复计费）。盲听锁定或终章不提供该辅助。
  */
 export function autoFillTx() {
   const obj = state.activeObj;
@@ -280,8 +410,9 @@ export function autoFillTx() {
   fillTx(obj.txAccepted[0]);
   if (!state.txAutofilled) {
     state.txAutofilled = true;
-    addExposure(state, TX_AUTOFILL_EXPOSURE);
-    setMessage('replyMsg', `已用辅助填入（暴露 +${TX_AUTOFILL_EXPOSURE}%）`, '#fcd34d');
+    const cost = getAutofillExposure(obj.txAccepted[0]);
+    addExposure(state, cost);
+    setMessage('replyMsg', `已用辅助填入（暴露 +${cost}%）`, '#fcd34d');
   }
 }
 
@@ -412,6 +543,7 @@ export function submitTx() {
   state.gameState = 'explore';
   state.activeObj = null;
   state.sessionBlind = false;
+  resetDecodeSession();
   updateJoystickVisibility();
   $('commNoiseWarn').classList.add('hidden');
 
@@ -445,6 +577,7 @@ export function closeComm() {
   state.keyDown = false;
   state.activeObj = null;
   state.sessionBlind = false;
+  resetDecodeSession();
   $('copperKey').classList.remove('pressed');
   $('commLed').classList.remove('amber');
   $('commPanel').classList.add('hidden');
@@ -465,6 +598,7 @@ export function resetCommUiState() {
   state.txAutofilled = false;
   state.activeObj = null;
   state.sessionBlind = false;
+  resetDecodeSession();
   state.treeVisible = true;
 
   $('commPanel').classList.add('hidden');
@@ -479,6 +613,9 @@ export function resetCommUiState() {
   $('rxMorseStrip').classList.remove('blind-hidden-box');
   $('rxMorseStrip').textContent = '';
   $('manualDecodeInput').value = '';
+  $('manualDecodeInput').disabled = false;
+  $('btnManualDecode').disabled = false;
+  $('btnQuickDecode').disabled = false;
   $('commTitle').textContent = '天体';
   $('commMeta').textContent = '载波 520Hz';
   $('commStory').textContent = '';

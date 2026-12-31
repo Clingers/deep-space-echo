@@ -8,6 +8,7 @@ import {
   rectsOverlap,
   startGame,
   unlockEndingPrereqs,
+  waitDecodeUnlocked,
 } from './helpers.js';
 
 async function boxesOf(page, selectors) {
@@ -82,6 +83,7 @@ test.describe('界面布局与可访问性', () => {
     expect(rectsOverlap(boxes['#hudLeft'], boxes['#minimapWrap'])).toBe(false);
 
     // 发报阶段：内容变高/变矮后仍不重叠
+    await waitDecodeUnlocked(page);
     await page.click('#choiceGrid button[data-w="DONT"]');
     await expect(page.locator('#phaseReply')).toBeVisible();
     boxes = await boxesOf(page, selectors);
