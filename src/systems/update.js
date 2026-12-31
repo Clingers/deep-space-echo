@@ -11,6 +11,10 @@ import {
   EXPOSURE_HIGH_WARN,
   EXPOSURE_HYPER_RATE,
   EXPOSURE_THRUST_RATE,
+  JUPITER_STORM_DURATION,
+  JUPITER_STORM_PERIOD,
+  MERCURY_FLARE_DURATION,
+  MERCURY_FLARE_PERIOD,
   SONAR_HIT_PADDING,
   SHIP_THRUST,
   SHIP_BOOST_THRUST,
@@ -22,6 +26,16 @@ import {
   getDecayRate,
   SONAR_WAVE_SPEED,
 } from '../core/rules.js';
+import {
+  AU_UNITS,
+  WAYPOINT_CLEAR_RADIUS,
+  WAYPOINT_TARGET_CLEAR_RADIUS,
+  formatEta,
+  getHazardCycle,
+  getWaypointDrive,
+  getWaypointEta,
+  getWaypointPosition,
+} from '../core/nav.js';
 import { BODIES, PROBES, GALAXIES, WARP_GATES } from '../data/index.js';
 import { AudioSys } from './audio.js';
 import { revealFogAt } from './fog.js';
@@ -127,13 +141,26 @@ function updateMovement(dt) {
       ay /= len;
     }
   } else if (state.waypoint && state.gameState === 'explore' && !state.silentMode) {
-    const dx = state.waypoint.x - state.ship.x;
-    const dy = state.waypoint.y - state.ship.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 24) state.waypoint = null;
-    else {
-      ax = dx / dist;
-      ay = dy / dist;
+    const targetPos = getWaypointPosition(state.waypoint, state) || state.waypoint;
+    // 吸附目标的航点跟随目标轨道位置。
+    state.waypoint.x = targetPos.x;
+    state.waypoint.y = targetPos.y;
+    const arriveRadius = state.waypoint.targetId ? WAYPOINT_TARGET_CLEAR_RADIUS : WAYPOINT_CLEAR_RADIUS;
+    const drive = getWaypointDrive({
+      dx: targetPos.x - state.ship.x,
+      dy: targetPos.y - state.ship.y,
+      vx: state.ship.vx,
+      vy: state.ship.vy,
+      arriveRadius,
+    });
+    if (drive.done) {
+      state.waypoint = null;
+      state.ship.vx = 0;
+      state.ship.vy = 0;
+      showToast('✦ 已抵达航点并自动停稳');
+    } else if (drive.ax !== 0 || drive.ay !== 0) {
+      ax = drive.ax;
+      ay = drive.ay;
     }
   }
 
@@ -210,8 +237,8 @@ function updateMovement(dt) {
 }
 
 function updateEnvironment() {
-  state.jupiterBurstActive = state.time % 9 < 2.5;
-  state.solarFlareActive = state.time % 8 < 2.4;
+  state.jupiterBurstActive = getHazardCycle(state.time, JUPITER_STORM_PERIOD, JUPITER_STORM_DURATION).active;
+  state.solarFlareActive = getHazardCycle(state.time, MERCURY_FLARE_PERIOD, MERCURY_FLARE_DURATION).active;
   state.inStorm = false;
   state.coverType = '';
   state.ringNoiseActive = false;
@@ -256,14 +283,39 @@ function updateEnvironment() {
   );
 }
 
-function updateTutorialNav(dt) {
-  if (state.tutorialDone || state.universe !== 'solar' || !PLUTO) return;
-  checkTutorialExit(dt);
-  const plp = getPos(PLUTO, state);
-  const dx = plp.x - state.ship.x;
-  const dy = plp.y - state.ship.y;
-  $('navDist').textContent = `${(Math.hypot(dx, dy) / 360).toFixed(2)} AU`;
+function updateNavigation(dt) {
+  const nav = $('navIndicator');
+  if (state.gameState !== 'explore') {
+    if (nav) nav.classList.add('hidden');
+    return;
+  }
+  // 指引阶段：始终指向冥王星校准区。
+  if (!state.tutorialDone && state.universe === 'solar' && PLUTO) {
+    checkTutorialExit(dt);
+    const plp = getPos(PLUTO, state);
+    const dx = plp.x - state.ship.x;
+    const dy = plp.y - state.ship.y;
+    nav.classList.remove('hidden');
+    $('navDist').textContent = `${(Math.hypot(dx, dy) / AU_UNITS).toFixed(2)} AU`;
+    $('navArrow').style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+    const hint = $('navHint');
+    if (hint) hint.textContent = '指引导航开启中';
+    return;
+  }
+  // 正式探索：有航点才显示方位箭头、距离与 ETA。
+  if (!state.waypoint) {
+    nav.classList.add('hidden');
+    return;
+  }
+  const pos = getWaypointPosition(state.waypoint, state) || state.waypoint;
+  const dx = pos.x - state.ship.x;
+  const dy = pos.y - state.ship.y;
+  const dist = Math.hypot(dx, dy);
+  nav.classList.remove('hidden');
+  $('navDist').textContent = `${(dist / AU_UNITS).toFixed(2)} AU`;
   $('navArrow').style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+  const hint = $('navHint');
+  if (hint) hint.textContent = `航点导航 · ETA ${formatEta(getWaypointEta(dist))}`;
 }
 
 function updateParticles(dt) {
@@ -362,7 +414,7 @@ export function update(dt) {
   updateMovement(dt);
   updateEnvironment();
   updateHunter(dt);
-  updateTutorialNav(dt);
+  updateNavigation(dt);
   updateParticles(dt);
   updateSonarWaves(dt);
   updateKeyHoldUi();

@@ -4,6 +4,7 @@ import { $, vibrate } from '../ui/dom.js';
 import { state } from '../core/store.js';
 import { MINI_SIZE, getUniverse } from '../core/chapters.js';
 import { canUseAssist } from '../core/rules.js';
+import { MINIMAP_HIT_TOLERANCE_PX, getMinimapSnapCandidates, pickMinimapTarget } from '../core/nav.js';
 import { showToast } from '../ui/feedback.js';
 import { AudioSys } from './audio.js';
 import { continueGame, startGame, restartGame, triggerSonar } from '../game.js';
@@ -225,8 +226,23 @@ export function bindInput() {
     clearTimeout(miniLongTimer);
     if (miniLongTriggered || e.button === 2 || state.gameState !== 'explore') return;
     if (state.silentMode) toggleSilentMode(false);
-    state.waypoint = getMiniWorldCoords(e);
-    showToast('已设置自动导航航点');
+    const coords = getMiniWorldCoords(e);
+    const universe = getUniverse(state.universe);
+    // 优先吸附到已发现目标（8 个小地图像素内最近者）；否则设为自由航点。
+    const hit = pickMinimapTarget(
+      coords.x,
+      coords.y,
+      getMinimapSnapCandidates(state, universe),
+      universe.mapRadius,
+      { size: MINI_SIZE, tolerancePx: MINIMAP_HIT_TOLERANCE_PX }
+    );
+    if (hit) {
+      state.waypoint = { x: hit.x, y: hit.y, targetId: hit.id };
+      showToast(`◇ 已设为航点：${hit.name}`);
+    } else {
+      state.waypoint = { x: coords.x, y: coords.y, targetId: null };
+      showToast('已设置自动导航航点');
+    }
   });
   miniCanvas.addEventListener('pointercancel', () => clearTimeout(miniLongTimer));
   miniCanvas.addEventListener('pointerleave', () => clearTimeout(miniLongTimer));

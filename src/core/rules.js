@@ -181,6 +181,12 @@ export function getSignalHint(distance) {
 /** 已发现目标的标签显示半径（超出后只留图标，避免全图标签拥挤）。 */
 export const LABEL_RADIUS = 680;
 
+/** 太阳系周期掩体：木星磁暴 9 秒周期（爆发 2.5 秒）、水星耀斑 8 秒周期（爆发 2.4 秒）。 */
+export const JUPITER_STORM_PERIOD = 9;
+export const JUPITER_STORM_DURATION = 2.5;
+export const MERCURY_FLARE_PERIOD = 8;
+export const MERCURY_FLARE_DURATION = 2.4;
+
 /**
  * 巡逻猎手的目视侦测：飞船未静默、不在掩护区、没有诱饵干扰，且进入目视半径即被发现。
  * 传入的 sightRadius 已按暴露值缩放（见 getHunterSightRadius）：只要没有静默 / 掩护 / 诱饵，
